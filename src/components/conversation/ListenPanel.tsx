@@ -1,0 +1,237 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Languages, RotateCcw } from "lucide-react";
+import { generateSpanish } from "@/lib/ai/generateSpanish";
+import { interpretSpanish } from "@/lib/ai/interpretSpanish";
+import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
+import type { ConversationMessage, ConversationMessageSource, ConversationTurn, InterpretSpanishResult } from "@/lib/types/conversation";
+import type { Scenario } from "@/lib/types/scenario";
+import type { TtsProvider } from "@/lib/tts/types";
+import { createTurnId } from "@/lib/utils";
+import { RecordButton } from "@/components/audio/RecordButton";
+import { SpeechStatus } from "@/components/audio/SpeechStatus";
+import { ReplyCard } from "@/components/conversation/ReplyCard";
+import { TranscriptEditor } from "@/components/conversation/TranscriptEditor";
+
+export function ListenPanel(props: {
+  scenarioId: string;
+  scenario: Scenario;
+  draft: string;
+  startSignal: number;
+  recentTurns: ConversationTurn[];
+  onDraftChange: (value: string) => void;
+  onOtherMessage: (message: ConversationMessage) => void;
+  onDraftReply: (reply: { spanish: string; chinese: string; english: string; id?: string }) => void;
+  onUpdateTurn: (turnId: string, next: Partial<ConversationTurn>) => void;
+  onShow: (text: string) => void;
+  onCommitDraft: (source: Extract<ConversationMessageSource, "played" | "shown" | "confirmed">) => void;
+  tts: TtsProvider;
+}) {
+  const speech = useBrowserSpeechProvider("es-MX");
+  const [result, setResult] = useState<InterpretSpanishResult | null>(null);
+  const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
+  const [isInterpreting, setIsInterpreting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const importedFinalRef = useRef("");
+  const draft = props.draft;
+  const onDraftChange = props.onDraftChange;
+  const speechFinalText = speech.finalText;
+  const resetSpeech = speech.reset;
+
+  useEffect(() => {
+    if (!props.startSignal || speech.status === "listening" || isInterpreting) return;
+    void speech.start();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.startSignal]);
+
+  useEffect(() => {
+    if (!speechFinalText || speechFinalText === importedFinalRef.current) return;
+    importedFinalRef.current = speechFinalText;
+    const nextText = `${draft} ${speechFinalText}`.trim();
+    if (process.env.NODE_ENV === "development") {
+      console.debug("[perf] speech final", Date.now());
+    }
+    onDraftChange(nextText);
+    resetSpeech();
+    void runInterpret("normal", nextText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [speechFinalText]);
+
+  async function runInterpret(variant: "normal" | "shorter" = "normal", overrideText?: string) {
+    const spanishText = (overrideText || props.draft).trim();
+    if (!spanishText || isInterpreting) return;
+
+    setError(null);
+    setIsInterpreting(true);
+    if (process.env.NODE_ENV === "development") {
+      console.debug("[perf] interpret request start", Date.now());
+    }
+
+    try {
+      const next = await interpretSpanish({
+        spanishText,
+        scenarioId: props.scenarioId,
+        scenario: props.scenario,
+        recentTurns: props.recentTurns,
+        variant,
+      });
+      if (process.env.NODE_ENV === "development") {
+        console.debug("[perf] AI complete", Date.now());
+      }
+      setResult(next);
+      if (process.env.NODE_ENV === "development") {
+        window.requestAnimationFrame(() => console.debug("[perf] UI render complete", Date.now()));
+      }
+      const turnId = createTurnId("listen");
+      setCurrentTurnId(turnId);
+      const now = Date.now();
+      props.onOtherMessage({
+        id: createTurnId("other"),
+        scenarioId: props.scenarioId,
+        speaker: "other",
+        spanishText: next.spanishOriginal || spanishText,
+        chineseText: next.chineseMeaning,
+        englishText: next.englishTranslation,
+        intentSummary: next.intentSummary,
+        createdAt: now,
+        source: "speech",
+      });
+      props.onDraftReply({
+        id: turnId,
+        spanish: next.suggestedReply.spanish,
+        chinese: next.suggestedReply.chinese,
+        english: next.suggestedReply.english,
+      });
+    } catch (interpretError) {
+      setError(interpretError instanceof Error ? interpretError.message : "理解失败，请稍后重试。");
+    } finally {
+      setIsInterpreting(false);
+    }
+  }
+
+  async function updateReplyFromIntent(params: { language: "zh-CN" | "en-US"; text: string }) {
+    const next = await generateSpanish({
+      sourceText: params.text,
+      scenarioId: props.scenarioId,
+      scenario: props.scenario,
+      intentLanguage: params.language,
+    });
+
+    setResult((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        suggestedReply: {
+          spanish: next.spanish,
+          chinese: next.chineseBackTranslation,
+          english: next.englishTranslation,
+        },
+        importantDetails: next.importantDetails,
+      };
+    });
+    props.onDraftReply({
+      id: currentTurnId || undefined,
+      spanish: next.spanish,
+      chinese: next.chineseBackTranslation,
+      english: next.englishTranslation,
+    });
+
+    if (currentTurnId) {
+      props.onUpdateTurn(currentTurnId, {
+        spanishText: next.spanish,
+        chineseText: next.chineseBackTranslation,
+        englishText: next.englishTranslation,
+        finalReply: {
+          spanish: next.spanish,
+          chinese: next.chineseBackTranslation,
+          english: next.englishTranslation,
+        },
+        importantDetails: next.importantDetails,
+      });
+    }
+  }
+
+  return (
+    <section className="space-y-4 rounded-[24px] bg-white p-4 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)]">
+      <div>
+        <p className="text-[13px] font-semibold text-blue-700">听对方</p>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2">
+        <RecordButton
+          isListening={speech.status === "listening"}
+          onStart={speech.start}
+          onStop={speech.stop}
+          disabled={isInterpreting}
+        />
+        <button
+          type="button"
+          onClick={() => {
+            props.onDraftChange("");
+            setResult(null);
+            speech.cancel();
+          }}
+          className="inline-flex min-h-12 items-center gap-1.5 rounded-full bg-stone-100 px-4 text-[14px] font-semibold text-stone-700"
+        >
+          <RotateCcw size={16} />
+          重新听
+        </button>
+      </div>
+
+      <SpeechStatus status={speech.status} error={speech.error} />
+      {speech.partialText ? (
+        <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
+          {speech.partialText}
+        </p>
+      ) : null}
+
+      <TranscriptEditor
+        label="对方"
+        value={props.draft}
+        placeholder="听不清时也可以直接输入对方说的西班牙语。"
+        onChange={props.onDraftChange}
+      />
+
+      {props.draft.trim() ? (
+        <button
+          type="button"
+          disabled={isInterpreting}
+          onClick={() => runInterpret("normal")}
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full bg-stone-100 px-4 text-[14px] font-semibold text-stone-800 disabled:opacity-45"
+        >
+          <Languages size={16} />
+          {isInterpreting ? "正在理解" : "重试"}
+        </button>
+      ) : null}
+
+      {error ? <p className="rounded-[14px] bg-red-50 px-3 py-2 text-[14px] text-red-800">{error}</p> : null}
+
+      {result ? (
+        <div className="space-y-2 rounded-[18px] bg-blue-50 px-4 py-3">
+          <p className="text-[13px] font-semibold text-blue-800">对方</p>
+          <p className="text-[15px] leading-6 text-stone-800">{result.spanishOriginal}</p>
+          <p className="text-[18px] leading-8 text-stone-950">{result.chineseMeaning}</p>
+          <details className="text-[13px] text-stone-600">
+            <summary className="cursor-pointer font-medium">English</summary>
+            <p className="mt-2">{result.englishTranslation}</p>
+          </details>
+        </div>
+      ) : null}
+
+      <ReplyCard
+        spanish={result?.suggestedReply.spanish || ""}
+        chinese={result?.suggestedReply.chinese || ""}
+        english={result?.suggestedReply.english}
+        details={result?.importantDetails}
+        tts={props.tts}
+        onShow={props.onShow}
+        onShorter={() => runInterpret("shorter")}
+        onRegenerate={() => runInterpret("normal")}
+        onUpdateIntent={updateReplyFromIntent}
+        onCommit={props.onCommitDraft}
+        isBusy={isInterpreting}
+      />
+    </section>
+  );
+}

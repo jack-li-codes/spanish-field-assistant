@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Plus, Search, MessageSquareText, Mic } from "lucide-react";
+import { Plus, Search, Mic } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useScenarioLibrary } from "@/lib/storage/scenarioLibrary";
 import { saveCurrentScenarioId } from "@/lib/storage/scenarioStorage";
@@ -31,18 +31,8 @@ function HomeSkeleton() {
   return (
     <main className="min-h-dvh bg-[#fbfaf7] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-8 text-stone-950">
       <section className="mx-auto max-w-3xl">
-        <div className="pt-4">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-stone-950 text-white">
-            <MessageSquareText size={24} />
-          </div>
-        </div>
-        <div className="mt-5 h-14 rounded-full bg-stone-200/70" />
-        <section className="mt-5 rounded-[22px] bg-white p-4 shadow-[0_1px_0_rgba(28,25,23,0.08),0_12px_30px_rgba(28,25,23,0.06)]">
-          <div className="mb-3 h-5 w-20 rounded-full bg-stone-200" />
-          <div className="h-12 rounded-[16px] bg-stone-100" />
-          <div className="mt-3 h-12 rounded-full border border-stone-200" />
-        </section>
-        <div className="mt-5 h-12 rounded-[16px] bg-white shadow-[0_1px_0_rgba(28,25,23,0.08)]" />
+        <div className="h-14 rounded-full bg-stone-200/70" />
+        <div className="mt-3 h-12 rounded-[16px] bg-white shadow-[0_1px_0_rgba(28,25,23,0.08)]" />
       </section>
     </main>
   );
@@ -92,32 +82,19 @@ function HydratedHomeClient() {
   return (
     <main className="min-h-dvh bg-[#fbfaf7] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-8 text-stone-950">
       <section className="mx-auto max-w-3xl">
-        <div className="pt-4">
-          <div className="flex size-12 items-center justify-center rounded-2xl bg-stone-950 text-white">
-            <MessageSquareText size={24} />
-          </div>
-        </div>
-
-        <Link
-          href="/conversation?scenario=free-talk"
-          onClick={() => {
-            saveCurrentScenarioId("free-talk");
-            markUsed("free-talk");
-          }}
-          className="mt-5 flex min-h-14 w-full items-center justify-center gap-2 rounded-full bg-stone-950 px-5 text-[16px] font-semibold text-white shadow-[0_16px_36px_rgba(28,25,23,0.16)]"
-        >
-          <Mic size={19} />
-          开始自由对话
-        </Link>
-
-        <section className="mt-5 rounded-[22px] bg-white p-4 shadow-[0_1px_0_rgba(28,25,23,0.08),0_12px_30px_rgba(28,25,23,0.06)]">
-          <div className="mb-3 flex items-center justify-between">
-            <h2 className="text-[15px] font-semibold text-stone-800">当前场景</h2>
-            <button type="button" onClick={() => setEditing(undefined)} className="inline-flex items-center gap-1 rounded-full bg-stone-100 px-3 py-1.5 text-[12px] font-medium text-stone-700">
-              <Plus size={14} /> 新建
-            </button>
-          </div>
-          <select value={selected?.id || ""} onChange={(event) => setSelectedId(event.target.value)} className="min-h-12 w-full rounded-[16px] border border-stone-200 bg-stone-50 px-3 text-[15px] font-medium">
+        <section className="grid gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(180px,1fr)_minmax(150px,0.75fr)]">
+          <Link
+            href="/conversation?scenario=free-talk"
+            onClick={() => {
+              saveCurrentScenarioId("free-talk");
+              markUsed("free-talk");
+            }}
+            className="flex min-h-14 items-center justify-center gap-2 rounded-full bg-stone-950 px-5 text-[16px] font-semibold text-white shadow-[0_16px_36px_rgba(28,25,23,0.16)]"
+          >
+            <Mic size={19} />
+            开始自由对话
+          </Link>
+          <select value={selected?.id || ""} onChange={(event) => setSelectedId(event.target.value)} className="min-h-14 min-w-0 rounded-full border border-stone-200 bg-white px-4 text-[15px] font-medium text-stone-900 shadow-[0_1px_0_rgba(28,25,23,0.08)]">
             {activeScenarios.map((scenario) => (
               <option key={scenario.id} value={scenario.id}>{scenario.name}</option>
             ))}
@@ -129,7 +106,7 @@ function HydratedHomeClient() {
               saveCurrentScenarioId(selected.id);
               markUsed(selected.id);
             }}
-            className="mt-3 flex min-h-12 items-center justify-center rounded-full border border-stone-300 text-[15px] font-semibold text-stone-900"
+            className="flex min-h-14 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-center text-[15px] font-semibold text-stone-900 shadow-[0_1px_0_rgba(28,25,23,0.08)]"
           >
             使用此场景开始
           </Link>
@@ -165,6 +142,9 @@ function HydratedHomeClient() {
               <details className="rounded-[14px] bg-stone-50 px-3 py-3">
                 <summary className="cursor-pointer text-[14px] font-semibold text-stone-700">选择场景</summary>
                 <div className="mt-3 space-y-3">
+                  <button type="button" onClick={() => setEditing(undefined)} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-medium text-stone-700">
+                    <Plus size={14} /> 新建场景
+                  </button>
                   <label className="flex min-h-11 items-center gap-2 rounded-[14px] border border-stone-200 bg-white px-3">
                     <Search size={16} className="text-stone-400" />
                     <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索场景" className="min-w-0 flex-1 bg-transparent text-[14px] outline-none" />

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Plus, Search, Mic } from "lucide-react";
+import { ArrowRight, Plus, Search, Mic } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useScenarioLibrary } from "@/lib/storage/scenarioLibrary";
 import { saveCurrentScenarioId } from "@/lib/storage/scenarioStorage";
@@ -82,14 +82,14 @@ function HydratedHomeClient() {
   return (
     <main className="min-h-dvh bg-[#fbfaf7] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-8 text-stone-950">
       <section className="mx-auto max-w-3xl">
-        <section className="grid gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(180px,1fr)_minmax(150px,0.75fr)]">
+        <section className="grid grid-cols-[minmax(0,1fr)_56px] gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(180px,1fr)_56px]">
           <Link
             href="/conversation?scenario=free-talk"
             onClick={() => {
               saveCurrentScenarioId("free-talk");
               markUsed("free-talk");
             }}
-            className="flex min-h-14 items-center justify-center gap-2 rounded-full bg-stone-950 px-5 text-[16px] font-semibold text-white shadow-[0_16px_36px_rgba(28,25,23,0.16)]"
+            className="col-span-2 flex min-h-14 items-center justify-center gap-2 rounded-full bg-stone-950 px-5 text-[16px] font-semibold text-white shadow-[0_16px_36px_rgba(28,25,23,0.16)] sm:col-span-1"
           >
             <Mic size={19} />
             开始自由对话
@@ -101,14 +101,16 @@ function HydratedHomeClient() {
           </select>
           <Link
             href={`/conversation?scenario=${selected?.id || "free-talk"}`}
+            aria-label="使用当前场景开始"
+            title="使用当前场景开始"
             onClick={() => {
               if (!selected) return;
               saveCurrentScenarioId(selected.id);
               markUsed(selected.id);
             }}
-            className="flex min-h-14 items-center justify-center rounded-full border border-stone-300 bg-white px-4 text-center text-[15px] font-semibold text-stone-900 shadow-[0_1px_0_rgba(28,25,23,0.08)]"
+            className="flex min-h-14 w-14 items-center justify-center rounded-full border border-stone-300 bg-white text-stone-900 shadow-[0_1px_0_rgba(28,25,23,0.08)]"
           >
-            使用此场景开始
+            <ArrowRight size={20} aria-hidden="true" />
           </Link>
         </section>
 

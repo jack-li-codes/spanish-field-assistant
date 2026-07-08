@@ -201,6 +201,7 @@ export function ConversationHistory({
   const [confirmText, setConfirmText] = useState("");
   const [confirmMode, setConfirmMode] = useState<"selected" | "clear" | null>(null);
   const [exportNotice, setExportNotice] = useState("");
+  const [isRecentExpanded, setIsRecentExpanded] = useState(false);
 
   const selectedCount = selectedIds.length;
 
@@ -250,18 +251,27 @@ export function ConversationHistory({
 
   return (
     <section className="space-y-3">
-      <div className="rounded-[16px] bg-white px-3 py-3 shadow-[0_1px_0_rgba(28,25,23,0.08)]">
-        <div className="mb-2 flex items-center justify-between gap-3 px-1">
-          <h2 className="text-[14px] font-semibold text-stone-700">最近消息</h2>
-          {ordered.length > 4 ? (
-            <span className="text-[12px] font-medium text-stone-400">完整记录（{ordered.length}）</span>
-          ) : null}
+      <div className="rounded-[16px] bg-white px-3 py-2.5 shadow-[0_1px_0_rgba(28,25,23,0.08)]">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
+          <h2 className="text-[14px] font-semibold text-stone-700">最近消息（{ordered.length}）</h2>
+          <div className="flex shrink-0 items-center gap-3">
+            <span className="text-[12px] font-medium text-stone-400">完整记录</span>
+            <button
+              type="button"
+              onClick={() => setIsRecentExpanded((value) => !value)}
+              className="text-[13px] font-semibold text-stone-700 underline underline-offset-2"
+            >
+              {isRecentExpanded ? "收起" : "展开"}
+            </button>
+          </div>
         </div>
-        <div className="space-y-1.5">
-          {recent.map((message) => (
-            <MessageItem key={message.id} message={message} />
-          ))}
-        </div>
+        {isRecentExpanded ? (
+          <div className="mt-2 space-y-1.5">
+            {recent.map((message) => (
+              <MessageItem key={message.id} message={message} />
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {ordered.length ? (

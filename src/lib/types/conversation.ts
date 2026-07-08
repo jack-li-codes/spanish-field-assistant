@@ -34,6 +34,8 @@ export type CurrentDraftReply = {
   spanish: string;
   chinese: string;
   english: string;
+  sourceText?: string;
+  importantDetails?: ImportantDetail[];
   updatedAt: number;
   acceptedMessageId?: string;
   committedAt?: number;
@@ -92,6 +94,7 @@ export type SpeechStatus =
   | "requesting-permission"
   | "listening"
   | "processing"
+  | "recovering"
   | "ready"
   | "error";
 

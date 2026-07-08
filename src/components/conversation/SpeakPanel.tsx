@@ -1,10 +1,17 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Eraser, Send } from "lucide-react";
 import { generateSpanish } from "@/lib/ai/generateSpanish";
+import { appendCommittedTranscript, isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
-import type { ConversationMessageSource, ConversationTurn, GenerateSpanishResult, LanguageCode } from "@/lib/types/conversation";
+import type {
+  ConversationMessageSource,
+  ConversationTurn,
+  CurrentDraftReply,
+  GenerateSpanishResult,
+  LanguageCode,
+} from "@/lib/types/conversation";
 import type { Scenario } from "@/lib/types/scenario";
 import type { TtsProvider } from "@/lib/tts/types";
 import { createTurnId } from "@/lib/utils";
@@ -27,36 +34,67 @@ const TELCEL_QUICK_QUESTIONS = [
   "如果不能解决，可以建立 ticket 吗？",
 ];
 
+function getPersistedResult(draftReply: CurrentDraftReply | undefined, draft: string): GenerateSpanishResult | null {
+  if (!draftReply?.spanish || draftReply.sourceText?.trim() !== draft.trim()) return null;
+  return {
+    spanish: draftReply.spanish,
+    chineseBackTranslation: draftReply.chinese,
+    englishTranslation: draftReply.english,
+    importantDetails: draftReply.importantDetails || [],
+  };
+}
+
 export function SpeakPanel(props: {
   scenarioId: string;
   scenario: Scenario;
   draft: string;
+  draftReply?: CurrentDraftReply;
   onDraftChange: (value: string) => void;
-  onDraftReply: (reply: { spanish: string; chinese: string; english: string; id?: string }) => void;
+  onDraftReply: (reply: {
+    spanish: string;
+    chinese: string;
+    english: string;
+    id?: string;
+    sourceText?: string;
+    importantDetails?: GenerateSpanishResult["importantDetails"];
+  }) => void;
+  onClearDraftReply: () => void;
   onUpdateTurn: (turnId: string, next: Partial<ConversationTurn>) => void;
   onShow: (text: string) => void;
   onCommitDraft: (source: Extract<ConversationMessageSource, "played" | "shown" | "confirmed">) => void;
   tts: TtsProvider;
 }) {
   const speech = useBrowserSpeechProvider(detectInputLanguage(props.draft || "我想说"));
-  const [result, setResult] = useState<GenerateSpanishResult | null>(null);
-  const [sourceText, setSourceText] = useState("");
+  const [result, setResult] = useState<GenerateSpanishResult | null>(() => getPersistedResult(props.draftReply, props.draft));
+  const [sourceText, setSourceText] = useState(props.draftReply?.sourceText || "");
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const importedFinalRef = useRef("");
+  const draftRef = useRef(props.draft);
   const isDirty = Boolean(result && props.draft.trim() !== sourceText.trim());
-  const draft = props.draft;
-  const onDraftChange = props.onDraftChange;
+  const propOnDraftChange = props.onDraftChange;
+  const onDraftChange = useCallback(
+    (value: string) => {
+      draftRef.current = value;
+      propOnDraftChange(value);
+    },
+    [propOnDraftChange]
+  );
   const speechFinalText = speech.finalText;
-  const resetSpeech = speech.reset;
+  const speechBusy = isSpeechStartBusy(speech.status);
 
   useEffect(() => {
-    if (!speechFinalText || speechFinalText === importedFinalRef.current) return;
-    importedFinalRef.current = speechFinalText;
-    onDraftChange(`${draft} ${speechFinalText}`.trim());
-    resetSpeech();
-  }, [draft, onDraftChange, resetSpeech, speechFinalText]);
+    draftRef.current = props.draft;
+  }, [props.draft]);
+
+  useEffect(() => {
+    if (!speechFinalText) return;
+    const committedText = speech.consumeFinalText();
+    if (!committedText) return;
+    const next = appendCommittedTranscript(draftRef.current, committedText);
+    draftRef.current = next;
+    onDraftChange(next);
+  }, [onDraftChange, speech, speechFinalText]);
 
   async function runGenerate(variant: "normal" | "shorter" = "normal") {
     const confirmed = props.draft.trim();
@@ -65,6 +103,7 @@ export function SpeakPanel(props: {
     setError(null);
     setIsGenerating(true);
     setSourceText(confirmed);
+    props.tts.stop();
 
     try {
       const next = await generateSpanish({
@@ -81,6 +120,8 @@ export function SpeakPanel(props: {
         spanish: next.spanish,
         chinese: next.chineseBackTranslation,
         english: next.englishTranslation,
+        sourceText: confirmed,
+        importantDetails: next.importantDetails,
       });
     } catch (generateError) {
       setError(generateError instanceof Error ? generateError.message : "生成失败，请稍后重试。");
@@ -90,6 +131,7 @@ export function SpeakPanel(props: {
   }
 
   async function updateReplyFromIntent(params: { language: "zh-CN" | "en-US"; text: string }) {
+    props.tts.stop();
     const next = await generateSpanish({
       sourceText: params.text,
       scenarioId: props.scenarioId,
@@ -103,6 +145,8 @@ export function SpeakPanel(props: {
       spanish: next.spanish,
       chinese: next.chineseBackTranslation,
       english: next.englishTranslation,
+      sourceText: sourceText || props.draft,
+      importantDetails: next.importantDetails,
     });
 
     if (currentTurnId) {
@@ -130,15 +174,15 @@ export function SpeakPanel(props: {
 
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
-          isListening={speech.status === "listening"}
+          isListening={speechBusy}
           onStart={speech.start}
           onStop={speech.stop}
-          disabled={isGenerating}
+          disabled={isGenerating && !speechBusy}
         />
         <button
           type="button"
           onClick={speech.start}
-          disabled={isGenerating}
+          disabled={isGenerating || speechBusy}
           className="min-h-12 rounded-full border border-stone-300 px-4 text-[14px] font-semibold text-stone-800 disabled:opacity-50"
         >
           继续补充
@@ -146,9 +190,12 @@ export function SpeakPanel(props: {
         <button
           type="button"
           onClick={() => {
-            props.onDraftChange("");
-            setResult(null);
             speech.cancel();
+            props.tts.clear();
+            onDraftChange("");
+            setResult(null);
+            setSourceText("");
+            props.onClearDraftReply();
           }}
           className="inline-flex min-h-12 items-center gap-1.5 rounded-full bg-stone-100 px-4 text-[14px] font-semibold text-stone-700"
         >
@@ -168,7 +215,7 @@ export function SpeakPanel(props: {
         label="草稿"
         value={props.draft}
         placeholder="可以直接打字，也可以先用中文或英文说一段比较乱的话。"
-        onChange={props.onDraftChange}
+        onChange={onDraftChange}
       />
 
       {props.scenario.id === "jack-telcel" ? (
@@ -179,7 +226,7 @@ export function SpeakPanel(props: {
               <button
                 key={question}
                 type="button"
-                onClick={() => props.onDraftChange(question)}
+                onClick={() => onDraftChange(question)}
                 className="min-h-10 rounded-full bg-white px-3 text-[13px] font-medium text-stone-700 shadow-[0_1px_0_rgba(28,25,23,0.08)]"
               >
                 {question}
@@ -198,23 +245,23 @@ export function SpeakPanel(props: {
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={!props.draft.trim() || isGenerating}
+          disabled={!props.draft.trim() || isGenerating || speechBusy}
           onClick={() => runGenerate("normal")}
           className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-emerald-700 px-5 text-[15px] font-semibold text-white disabled:cursor-not-allowed disabled:opacity-45"
         >
           <Send size={17} />
-          {isGenerating ? "正在生成西班牙语" : "生成西班牙语"}
+          {speechBusy ? "请先停止录音" : isGenerating ? "正在生成西班牙语" : "生成西班牙语"}
         </button>
       </div>
 
       {error ? <p className="rounded-[14px] bg-red-50 px-3 py-2 text-[14px] text-red-800">{error}</p> : null}
 
       <ReplyCard
-        spanish={result?.spanish || ""}
-        chinese={result?.chineseBackTranslation || ""}
-        english={result?.englishTranslation}
+        spanish={!isDirty ? result?.spanish || "" : ""}
+        chinese={!isDirty ? result?.chineseBackTranslation || "" : ""}
+        english={!isDirty ? result?.englishTranslation : undefined}
         source={sourceText}
-        details={result?.importantDetails}
+        details={!isDirty ? result?.importantDetails : undefined}
         tts={props.tts}
         onShow={props.onShow}
         onShorter={() => runGenerate("shorter")}

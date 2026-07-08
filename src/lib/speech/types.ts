@@ -13,5 +13,7 @@ export type SpeechInputProvider = SpeechInputSnapshot & {
   stop: () => void;
   cancel: () => void;
   reset: () => void;
+  consumeFinalText: () => string;
+  clearFinalText: () => void;
   isSupported: boolean;
 };

@@ -170,6 +170,8 @@ function LoadedConversationClient({
         spanish: reply.spanish,
         chinese: reply.chinese,
         english: reply.english,
+        sourceText: reply.sourceText,
+        importantDetails: reply.importantDetails,
         updatedAt: Date.now(),
       },
       latestSpanish: reply.spanish,
@@ -226,6 +228,7 @@ function LoadedConversationClient({
   }
 
   function chooseAction(next: WorkAction) {
+    tts.stop();
     setActiveAction(next);
     if (next === "listen") {
       setListenStartSignal((value) => value + 1);
@@ -259,6 +262,7 @@ function LoadedConversationClient({
   }
 
   function clearDrafts() {
+    tts.clear();
     updateSession({
       speakDraft: "",
       listenDraft: "",
@@ -379,7 +383,9 @@ function LoadedConversationClient({
                 scenario={scenario}
                 draft={session.speakDraft}
                 onDraftChange={(speakDraft) => updateSession({ speakDraft })}
+                draftReply={session.currentDraftReply}
                 onDraftReply={updateDraftReply}
+                onClearDraftReply={() => updateSession({ currentDraftReply: undefined, latestSpanish: "" })}
                 onUpdateTurn={updateTurn}
                 onShow={setShowText}
                 onCommitDraft={handleCommitDraft}

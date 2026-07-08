@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Languages, RotateCcw } from "lucide-react";
 import { generateSpanish } from "@/lib/ai/generateSpanish";
 import { interpretSpanish } from "@/lib/ai/interpretSpanish";
+import { appendCommittedTranscript, isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
 import type { ConversationMessage, ConversationMessageSource, ConversationTurn, InterpretSpanishResult } from "@/lib/types/conversation";
 import type { Scenario } from "@/lib/types/scenario";
@@ -33,27 +34,39 @@ export function ListenPanel(props: {
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const importedFinalRef = useRef("");
-  const draft = props.draft;
-  const onDraftChange = props.onDraftChange;
+  const draftRef = useRef(props.draft);
+  const propOnDraftChange = props.onDraftChange;
+  const onDraftChange = useCallback(
+    (value: string) => {
+      draftRef.current = value;
+      propOnDraftChange(value);
+    },
+    [propOnDraftChange]
+  );
   const speechFinalText = speech.finalText;
-  const resetSpeech = speech.reset;
+  const speechBusy = isSpeechStartBusy(speech.status);
 
   useEffect(() => {
-    if (!props.startSignal || speech.status === "listening" || isInterpreting) return;
+    draftRef.current = props.draft;
+  }, [props.draft]);
+
+  useEffect(() => {
+    if (!props.startSignal || speechBusy || isInterpreting) return;
     void speech.start();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [props.startSignal]);
 
   useEffect(() => {
-    if (!speechFinalText || speechFinalText === importedFinalRef.current) return;
-    importedFinalRef.current = speechFinalText;
-    const nextText = `${draft} ${speechFinalText}`.trim();
+    if (!speechFinalText) return;
+    const committedText = speech.consumeFinalText();
+    if (!committedText) return;
+    const nextText = appendCommittedTranscript(draftRef.current, committedText);
+    draftRef.current = nextText;
     if (process.env.NODE_ENV === "development") {
       console.debug("[perf] speech final", Date.now());
     }
     onDraftChange(nextText);
-    resetSpeech();
+    speech.reset();
     void runInterpret("normal", nextText);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speechFinalText]);
@@ -160,17 +173,17 @@ export function ListenPanel(props: {
 
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
-          isListening={speech.status === "listening"}
+          isListening={speechBusy}
           onStart={speech.start}
           onStop={speech.stop}
-          disabled={isInterpreting}
+          disabled={isInterpreting && !speechBusy}
         />
         <button
           type="button"
           onClick={() => {
-            props.onDraftChange("");
-            setResult(null);
             speech.cancel();
+            onDraftChange("");
+            setResult(null);
           }}
           className="inline-flex min-h-12 items-center gap-1.5 rounded-full bg-stone-100 px-4 text-[14px] font-semibold text-stone-700"
         >
@@ -190,7 +203,7 @@ export function ListenPanel(props: {
         label="对方"
         value={props.draft}
         placeholder="听不清时也可以直接输入对方说的西班牙语。"
-        onChange={props.onDraftChange}
+        onChange={onDraftChange}
       />
 
       {props.draft.trim() ? (

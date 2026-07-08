@@ -5,7 +5,8 @@ const LABELS: Record<SpeechStatusType, string> = {
   "requesting-permission": "正在请求麦克风权限",
   listening: "正在听",
   processing: "正在整理文字",
-  ready: "已停止，可以修改",
+  recovering: "语音识别暂时中断，正在恢复",
+  ready: "已停止，可以继续补充",
   error: "识别失败，请重试",
 };
 

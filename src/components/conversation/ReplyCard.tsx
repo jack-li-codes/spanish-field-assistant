@@ -79,7 +79,18 @@ export function ReplyCard(props: {
       </p>
 
       <div className="flex flex-wrap gap-2">
-        <AudioPlayerButton text={props.spanish} tts={props.tts} onPlayed={() => markCommitted("played")} />
+        <AudioPlayerButton
+          text={props.spanish}
+          tts={props.tts}
+          label="播放后听对方"
+          onPlaybackEnd={() => markCommitted("played")}
+        />
+        <AudioPlayerButton
+          text={props.spanish}
+          tts={props.tts}
+          label="可以播放"
+          variant="secondary"
+        />
         <button
           type="button"
           onClick={() => {

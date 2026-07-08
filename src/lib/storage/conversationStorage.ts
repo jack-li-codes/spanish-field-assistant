@@ -104,6 +104,8 @@ function normalizeDraft(raw: unknown): CurrentDraftReply | undefined {
     spanish: draft.spanish,
     chinese: draft.chinese || "",
     english: draft.english || "",
+    sourceText: draft.sourceText,
+    importantDetails: Array.isArray(draft.importantDetails) ? draft.importantDetails : undefined,
     updatedAt: draft.updatedAt || Date.now(),
     acceptedMessageId: draft.acceptedMessageId,
     committedAt: draft.committedAt,

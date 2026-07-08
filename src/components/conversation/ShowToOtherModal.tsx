@@ -27,7 +27,7 @@ export function ShowToOtherModal(props: {
         </p>
       </div>
       <div className="mx-auto flex w-full max-w-sm items-center justify-center gap-3">
-        <AudioPlayerButton text={props.text} tts={props.tts} />
+        <AudioPlayerButton text={props.text} tts={props.tts} label="可以播放" />
         <button
           type="button"
           onClick={props.onClose}

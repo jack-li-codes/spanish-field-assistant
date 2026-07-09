@@ -24,6 +24,7 @@ export function ListenPanel(props: {
   onDraftChange: (value: string) => void;
   onOtherMessage: (message: ConversationMessage) => void;
   onDraftReply: (reply: { spanish: string; chinese: string; english: string; id?: string }) => void;
+  onClearDraftReply: () => void;
   onUpdateTurn: (turnId: string, next: Partial<ConversationTurn>) => void;
   onShow: (text: string) => void;
   onCommitDraft: (action: DraftCommitAction) => void;
@@ -45,6 +46,21 @@ export function ListenPanel(props: {
   );
   const speechFinalText = speech.finalText;
   const speechBusy = isSpeechStartBusy(speech.status);
+  const onClearDraftReply = props.onClearDraftReply;
+
+  const resetListenRound = useCallback(() => {
+    speech.reset();
+    onDraftChange("");
+    setResult(null);
+    setCurrentTurnId(null);
+    setError(null);
+    onClearDraftReply();
+  }, [onClearDraftReply, onDraftChange, speech]);
+
+  const startListenRound = useCallback(() => {
+    speech.reset();
+    speech.start();
+  }, [speech]);
 
   useEffect(() => {
     draftRef.current = props.draft;
@@ -164,17 +180,13 @@ export function ListenPanel(props: {
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
           isListening={speechBusy}
-          onStart={speech.start}
+          onStart={startListenRound}
           onStop={speech.stop}
           disabled={isInterpreting && !speechBusy}
         />
         <button
           type="button"
-          onClick={() => {
-            speech.cancel();
-            onDraftChange("");
-            setResult(null);
-          }}
+          onClick={resetListenRound}
           className="inline-flex min-h-12 items-center gap-1.5 rounded-full bg-stone-100 px-4 text-[14px] font-semibold text-stone-700"
         >
           <RotateCcw size={16} />

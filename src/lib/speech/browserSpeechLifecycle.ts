@@ -50,6 +50,17 @@ export function isFatalSpeechError(code: string) {
   return FATAL_SPEECH_ERRORS.has(code);
 }
 
+export function getSpeechStartFailureState(errorName: string) {
+  return {
+    fatal: errorName !== "InvalidStateError",
+    status: "error" as SpeechStatus,
+    error:
+      errorName === "InvalidStateError"
+        ? "语音识别没有启动，请再点一次开始说话。"
+        : "语音识别启动失败，请重试或改用文字输入。",
+  };
+}
+
 export function shouldAcceptRecognitionEvent(activeSessionId: number, eventSessionId: number) {
   return activeSessionId === eventSessionId;
 }

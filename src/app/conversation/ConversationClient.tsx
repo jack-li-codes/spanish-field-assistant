@@ -376,6 +376,7 @@ function LoadedConversationClient({
                 onDraftChange={(listenDraft) => updateSession({ listenDraft })}
                 onOtherMessage={addMessage}
                 onDraftReply={updateDraftReply}
+                onClearDraftReply={() => updateSession({ currentDraftReply: undefined, latestSpanish: "" })}
                 onUpdateTurn={updateTurn}
                 onShow={handleShowToOther}
                 onCommitDraft={handleCommitDraft}

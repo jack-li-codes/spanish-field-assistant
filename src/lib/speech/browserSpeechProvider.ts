@@ -7,6 +7,7 @@ import {
   appendFinalTextBuffer,
   collectSpeechResultText,
   consumeFinalTextBuffer,
+  getSpeechStartFailureState,
   isFatalSpeechError,
   isSpeechStartBusy,
   shouldAcceptRecognitionEvent,
@@ -286,12 +287,18 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
       } catch (startError) {
         if (!isCurrentSession(sessionId, recognition)) return;
         shouldRestartRef.current = false;
-        fatalErrorRef.current = true;
-        setError("语音识别启动失败，请重试或改用文字输入。");
-        setSpeechStatus("error");
+        recognitionRef.current = null;
+        try {
+          recognition.abort();
+        } catch {}
+        const errorName = startError instanceof Error ? startError.name : "unknown";
+        const failureState = getSpeechStartFailureState(errorName);
+        fatalErrorRef.current = failureState.fatal;
+        setError(failureState.error);
+        setSpeechStatus(failureState.status);
         debugSpeech("recognition start failed", {
           sessionId,
-          errorName: startError instanceof Error ? startError.name : "unknown",
+          errorName,
         });
       }
     },

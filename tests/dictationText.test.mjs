@@ -22,7 +22,7 @@ dictationModule.filename = sourcePath;
 dictationModule.paths = Module._nodeModulePaths(rootDir);
 dictationModule._compile(outputText, sourcePath);
 
-const { applyVoiceDictationText } = dictationModule.exports;
+const { applyVoiceDictationText, clearVoiceDictationText } = dictationModule.exports;
 
 test("first voice edit result replaces the current Chinese intent", () => {
   assert.equal(
@@ -43,5 +43,22 @@ test("later voice edit results append naturally", () => {
       hasAppliedVoiceText: true,
     }),
     "新的中文意图 再补充一句"
+  );
+});
+
+test("clear suggestion empties the Chinese intent edit text", () => {
+  assert.equal(clearVoiceDictationText(), "");
+});
+
+test("voice dictation can fill the edit text after clearing", () => {
+  const cleared = clearVoiceDictationText();
+
+  assert.equal(
+    applyVoiceDictationText({
+      currentText: cleared,
+      committedText: "我要这样回答",
+      hasAppliedVoiceText: false,
+    }),
+    "我要这样回答"
   );
 });

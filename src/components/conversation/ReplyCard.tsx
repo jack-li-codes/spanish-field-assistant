@@ -4,7 +4,7 @@ import type { ImportantDetail } from "@/lib/types/conversation";
 import type { DraftCommitAction } from "@/lib/conversation/displayModeLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
 import { isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
-import { applyVoiceDictationText } from "@/lib/speech/dictationText";
+import { applyVoiceDictationText, clearVoiceDictationText } from "@/lib/speech/dictationText";
 import type { TtsProvider } from "@/lib/tts/types";
 import { highlightImportantText } from "@/lib/utils";
 import { AudioPlayerButton } from "@/components/audio/AudioPlayerButton";
@@ -269,6 +269,18 @@ export function ReplyCard(props: {
               {editSpeech.error ? (
                 <span className="text-[13px] leading-5 text-red-700">{editSpeech.error}</span>
               ) : null}
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={() => {
+                  editSpeech.cancel();
+                  hasAppliedVoiceTextRef.current = false;
+                  setEditText(clearVoiceDictationText());
+                }}
+                className="inline-flex min-h-10 items-center rounded-full bg-white px-3 text-[13px] font-semibold text-stone-700 shadow-[0_1px_0_rgba(28,25,23,0.08)] disabled:opacity-50"
+              >
+                清空建议
+              </button>
             </div>
           ) : null}
           {updateError ? (

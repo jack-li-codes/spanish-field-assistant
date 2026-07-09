@@ -27,6 +27,7 @@ const {
   appendFinalTextBuffer,
   collectSpeechResultText,
   consumeFinalTextBuffer,
+  getSpeechStartFailureState,
   isSpeechStartBusy,
   shouldAcceptRecognitionEvent,
   shouldAutoRestartRecognition,
@@ -204,4 +205,17 @@ test("final text received after stop remains buffered for consumption", () => {
     "user-stopped"
   );
   assert.deepEqual(consumed, { committed: "ultima frase", remaining: "" });
+});
+
+test("mobile InvalidStateError start failures are retryable", () => {
+  assert.deepEqual(getSpeechStartFailureState("InvalidStateError"), {
+    fatal: false,
+    status: "error",
+    error: "语音识别没有启动，请再点一次开始说话。",
+  });
+  assert.equal(isSpeechStartBusy(getSpeechStartFailureState("InvalidStateError").status), false);
+});
+
+test("listen reset leaves speech lifecycle in a startable idle state", () => {
+  assert.equal(isSpeechStartBusy("idle"), false);
 });

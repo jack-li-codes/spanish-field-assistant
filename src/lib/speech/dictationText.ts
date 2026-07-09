@@ -7,3 +7,7 @@ export function applyVoiceDictationText(input: {
   if (!committedText) return input.currentText;
   return input.hasAppliedVoiceText ? `${input.currentText.trim()} ${committedText}`.trim() : committedText;
 }
+
+export function clearVoiceDictationText() {
+  return "";
+}

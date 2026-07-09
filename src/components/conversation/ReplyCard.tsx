@@ -1,6 +1,10 @@
-import { useEffect, useState } from "react";
-import { Check, Eye, RotateCcw, Scissors } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Check, Eye, Mic, RotateCcw, Scissors, Square } from "lucide-react";
 import type { ImportantDetail } from "@/lib/types/conversation";
+import type { DraftCommitAction } from "@/lib/conversation/displayModeLifecycle";
+import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
+import { isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
+import { applyVoiceDictationText } from "@/lib/speech/dictationText";
 import type { TtsProvider } from "@/lib/tts/types";
 import { highlightImportantText } from "@/lib/utils";
 import { AudioPlayerButton } from "@/components/audio/AudioPlayerButton";
@@ -13,13 +17,14 @@ export function ReplyCard(props: {
   details?: ImportantDetail[];
   tts: TtsProvider;
   onShow: (text: string) => void;
-  onCommit?: (source: "played" | "shown" | "confirmed") => void;
+  onCommit?: (action: DraftCommitAction) => void;
   onShorter?: () => void;
   onRegenerate?: () => void;
   onUpdateIntent?: (params: { language: "zh-CN" | "en-US"; text: string }) => Promise<void>;
   isBusy?: boolean;
 }) {
   const prepare = props.tts.prepare;
+  const editSpeech = useBrowserSpeechProvider("zh-CN");
   const [editMode, setEditMode] = useState<"zh-CN" | "en-US" | null>(null);
   const [editText, setEditText] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
@@ -28,6 +33,9 @@ export function ReplyCard(props: {
   const [showEnglish, setShowEnglish] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const [showSource, setShowSource] = useState(false);
+  const hasAppliedVoiceTextRef = useRef(false);
+  const editSpeechFinalText = editSpeech.finalText;
+  const editSpeechBusy = isSpeechStartBusy(editSpeech.status);
 
   useEffect(() => {
     if (props.spanish) {
@@ -35,12 +43,34 @@ export function ReplyCard(props: {
     }
   }, [prepare, props.spanish]);
 
+  useEffect(() => {
+    if (editMode !== "zh-CN" || !editSpeechFinalText) return;
+    const committedText = editSpeech.consumeFinalText();
+    if (!committedText) return;
+    setEditText((currentText) =>
+      applyVoiceDictationText({
+        currentText,
+        committedText,
+        hasAppliedVoiceText: hasAppliedVoiceTextRef.current,
+      })
+    );
+    hasAppliedVoiceTextRef.current = true;
+  }, [editMode, editSpeech, editSpeechFinalText]);
+
   if (!props.spanish) return null;
 
   const openEditor = (language: "zh-CN" | "en-US") => {
+    editSpeech.cancel();
+    hasAppliedVoiceTextRef.current = false;
     setEditMode(language);
     setEditText(language === "zh-CN" ? props.chinese : props.english || "");
     setUpdateError(null);
+  };
+
+  const startVoiceEdit = () => {
+    hasAppliedVoiceTextRef.current = false;
+    editSpeech.clearFinalText();
+    editSpeech.start();
   };
 
   const submitUpdate = async () => {
@@ -49,6 +79,8 @@ export function ReplyCard(props: {
     setUpdateError(null);
     try {
       await props.onUpdateIntent({ language: editMode, text: editText.trim() });
+      editSpeech.cancel();
+      hasAppliedVoiceTextRef.current = false;
       setEditMode(null);
       setEditText("");
     } catch (error) {
@@ -58,8 +90,8 @@ export function ReplyCard(props: {
     }
   };
 
-  const markCommitted = (source: "played" | "shown" | "confirmed") => {
-    props.onCommit?.(source);
+  const markCommitted = (action: DraftCommitAction) => {
+    props.onCommit?.(action);
     setCommitNotice("已加入对话记录");
     window.setTimeout(() => setCommitNotice(""), 2200);
   };
@@ -83,13 +115,14 @@ export function ReplyCard(props: {
           text={props.spanish}
           tts={props.tts}
           label="播放后听对方"
-          onPlaybackEnd={() => markCommitted("played")}
+          onPlaybackEnd={() => markCommitted("played-then-listen")}
         />
         <AudioPlayerButton
           text={props.spanish}
           tts={props.tts}
           label="可以播放"
           variant="secondary"
+          onPlaybackEnd={() => markCommitted("played")}
         />
         <button
           type="button"
@@ -219,6 +252,25 @@ export function ReplyCard(props: {
             rows={4}
             className="w-full resize-none rounded-[14px] border border-amber-200 bg-white px-3 py-2 text-[15px] leading-6 text-stone-950 outline-none focus:border-amber-400"
           />
+          {editMode === "zh-CN" ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={isUpdating}
+                onClick={editSpeechBusy ? editSpeech.stop : startVoiceEdit}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-semibold text-stone-700 shadow-[0_1px_0_rgba(28,25,23,0.08)] disabled:opacity-50"
+              >
+                {editSpeechBusy ? <Square size={15} /> : <Mic size={15} />}
+                {editSpeechBusy ? "停止" : "语音修改"}
+              </button>
+              {editSpeech.status === "listening" ? (
+                <span className="text-[13px] font-medium text-amber-900">正在听…</span>
+              ) : null}
+              {editSpeech.error ? (
+                <span className="text-[13px] leading-5 text-red-700">{editSpeech.error}</span>
+              ) : null}
+            </div>
+          ) : null}
           {updateError ? (
             <p className="rounded-[12px] bg-red-50 px-3 py-2 text-[13px] leading-5 text-red-800">
               {updateError}
@@ -239,6 +291,8 @@ export function ReplyCard(props: {
               type="button"
               disabled={isUpdating}
               onClick={() => {
+                editSpeech.cancel();
+                hasAppliedVoiceTextRef.current = false;
                 setEditMode(null);
                 setEditText("");
                 setUpdateError(null);

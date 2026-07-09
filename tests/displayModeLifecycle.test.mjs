@@ -23,14 +23,18 @@ lifecycleModule.paths = Module._nodeModulePaths(rootDir);
 lifecycleModule._compile(outputText, sourcePath);
 
 const {
+  canCommitDraftReply,
   createDisplayOverlayState,
   getModeAfterDisplayClose,
   getModeAfterDraftCommit,
+  getMessageSourceForDraftCommit,
 } = lifecycleModule.exports;
 
-test("showing text to the other person preserves the current mode", () => {
+test("showing text to the other person commits once and preserves the current mode", () => {
   assert.equal(getModeAfterDraftCommit("speak", "shown"), "speak");
   assert.equal(getModeAfterDraftCommit("listen", "shown"), "listen");
+  assert.equal(getMessageSourceForDraftCommit("shown"), "shown");
+  assert.equal(canCommitDraftReply({ id: "reply-1", spanish: "Hola.", chinese: "你好。", english: "Hello.", updatedAt: 1 }), true);
 });
 
 test("display overlay close restores the mode that opened it", () => {
@@ -41,8 +45,33 @@ test("display overlay close restores the mode that opened it", () => {
   assert.equal(getModeAfterDisplayClose(fromListen, "speak"), "listen");
 });
 
-test("played and confirmed replies still move from speak to listen", () => {
-  assert.equal(getModeAfterDraftCommit("speak", "played"), "listen");
-  assert.equal(getModeAfterDraftCommit("speak", "confirmed"), "listen");
+test("play-only commits once and preserves the current mode", () => {
+  assert.equal(getModeAfterDraftCommit("speak", "played"), "speak");
   assert.equal(getModeAfterDraftCommit("listen", "played"), "listen");
+  assert.equal(getMessageSourceForDraftCommit("played"), "played");
+});
+
+test("play-then-listen commits once and moves from speak to listen", () => {
+  assert.equal(getModeAfterDraftCommit("speak", "played-then-listen"), "listen");
+  assert.equal(getModeAfterDraftCommit("listen", "played-then-listen"), "listen");
+  assert.equal(getMessageSourceForDraftCommit("played-then-listen"), "played");
+});
+
+test("confirmed replies still move from speak to listen", () => {
+  assert.equal(getModeAfterDraftCommit("speak", "confirmed"), "listen");
+  assert.equal(getModeAfterDraftCommit("listen", "confirmed"), "listen");
+});
+
+test("already committed generated replies cannot create duplicate history entries", () => {
+  assert.equal(
+    canCommitDraftReply({
+      id: "reply-1",
+      spanish: "Hola.",
+      chinese: "你好。",
+      english: "Hello.",
+      updatedAt: 1,
+      acceptedMessageId: "me-1",
+    }),
+    false
+  );
 });

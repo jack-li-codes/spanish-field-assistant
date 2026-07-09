@@ -6,13 +6,13 @@ import { generateSpanish } from "@/lib/ai/generateSpanish";
 import { appendCommittedTranscript, isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
 import type {
-  ConversationMessageSource,
   ConversationTurn,
   CurrentDraftReply,
   GenerateSpanishResult,
   LanguageCode,
 } from "@/lib/types/conversation";
 import type { Scenario } from "@/lib/types/scenario";
+import type { DraftCommitAction } from "@/lib/conversation/displayModeLifecycle";
 import type { TtsProvider } from "@/lib/tts/types";
 import { createTurnId } from "@/lib/utils";
 import { RecordButton } from "@/components/audio/RecordButton";
@@ -61,7 +61,7 @@ export function SpeakPanel(props: {
   onClearDraftReply: () => void;
   onUpdateTurn: (turnId: string, next: Partial<ConversationTurn>) => void;
   onShow: (text: string) => void;
-  onCommitDraft: (source: Extract<ConversationMessageSource, "played" | "shown" | "confirmed">) => void;
+  onCommitDraft: (action: DraftCommitAction) => void;
   tts: TtsProvider;
 }) {
   const speech = useBrowserSpeechProvider(detectInputLanguage(props.draft || "我想说"));
@@ -70,7 +70,6 @@ export function SpeakPanel(props: {
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [microphonePermission, setMicrophonePermission] = useState<PermissionState | "unknown">("unknown");
   const draftRef = useRef(props.draft);
   const isDirty = Boolean(result && props.draft.trim() !== sourceText.trim());
   const propOnDraftChange = props.onDraftChange;
@@ -87,29 +86,6 @@ export function SpeakPanel(props: {
   useEffect(() => {
     draftRef.current = props.draft;
   }, [props.draft]);
-
-  useEffect(() => {
-    if (!navigator.permissions?.query) return;
-    let permissionStatus: PermissionStatus | null = null;
-    let canceled = false;
-
-    void navigator.permissions
-      .query({ name: "microphone" as PermissionName })
-      .then((status) => {
-        if (canceled) return;
-        permissionStatus = status;
-        setMicrophonePermission(status.state);
-        status.onchange = () => setMicrophonePermission(status.state);
-      })
-      .catch(() => {
-        if (!canceled) setMicrophonePermission("unknown");
-      });
-
-    return () => {
-      canceled = true;
-      if (permissionStatus) permissionStatus.onchange = null;
-    };
-  }, []);
 
   useEffect(() => {
     if (!speechFinalText) return;
@@ -191,11 +167,7 @@ export function SpeakPanel(props: {
   }
 
   return (
-    <section className="space-y-4 rounded-[24px] bg-white p-4 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)]">
-      <div>
-        <p className="text-[13px] font-semibold text-emerald-700">我来说</p>
-      </div>
-
+    <section className="space-y-4 rounded-[24px] bg-white p-5 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)] sm:p-6">
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
           isListening={speechBusy}
@@ -228,12 +200,7 @@ export function SpeakPanel(props: {
         </button>
       </div>
 
-      <SpeechStatus status={speech.status} error={speech.error} />
-      {speech.status === "idle" ? (
-        <p className="text-[13px] leading-5 text-stone-500">
-          {microphonePermission === "granted" ? "麦克风已允许，点击录音开始" : "点击录音后将请求麦克风权限"}
-        </p>
-      ) : null}
+      {speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
       {speech.partialText ? (
         <p className="rounded-[14px] bg-emerald-50 px-3 py-2 text-[14px] leading-6 text-emerald-900">
           {speech.partialText}
@@ -243,8 +210,9 @@ export function SpeakPanel(props: {
       <TranscriptEditor
         label="草稿"
         value={props.draft}
-        placeholder="可以直接打字，也可以先用中文或英文说一段比较乱的话。"
+        placeholder="说中文，我帮你变成西班牙语"
         onChange={onDraftChange}
+        hideLabel
       />
 
       {props.scenario.id === "jack-telcel" ? (

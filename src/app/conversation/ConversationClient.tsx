@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Headphones, Info, MessageCircle, Mic2 } from "lucide-react";
+import { Headphones, MessageCircle, Mic2 } from "lucide-react";
 import type {
   ConversationMessage,
   ConversationMessageSource,
@@ -18,15 +18,16 @@ import {
 } from "@/lib/storage/conversationStorage";
 import { saveCurrentScenarioId } from "@/lib/storage/scenarioStorage";
 import {
+  canCommitDraftReply,
   createDisplayOverlayState,
+  type DraftCommitAction,
   getModeAfterDisplayClose,
   getModeAfterDraftCommit,
+  getMessageSourceForDraftCommit,
   type DisplayOverlayState,
 } from "@/lib/conversation/displayModeLifecycle";
 import { getInitialConversationMode, type ConversationWorkMode } from "@/lib/conversation/modeLifecycle";
 import { AppHeader } from "@/components/layout/AppHeader";
-import { ScenarioContext } from "@/components/scenario/ScenarioContext";
-import { ScenarioEditor } from "@/components/scenario/ScenarioEditor";
 import { SpeakPanel } from "@/components/conversation/SpeakPanel";
 import { ListenPanel } from "@/components/conversation/ListenPanel";
 import { ConversationHistory } from "@/components/conversation/ConversationHistory";
@@ -90,7 +91,7 @@ export function ConversationClient({ scenarioId, initialMode }: { scenarioId: st
 }
 
 function MountedConversationClient({ scenarioId, initialMode }: { scenarioId: string; initialMode?: WorkAction }) {
-  const { activeScenarios, hasHydrated: scenariosLoaded, upsertScenario, markUsed } = useScenarioLibrary();
+  const { activeScenarios, hasHydrated: scenariosLoaded, markUsed } = useScenarioLibrary();
 
   if (!scenariosLoaded) {
     if (process.env.NODE_ENV === "development") {
@@ -108,7 +109,6 @@ function MountedConversationClient({ scenarioId, initialMode }: { scenarioId: st
       scenarioId={scenarioId}
       initialMode={initialMode}
       activeScenarios={activeScenarios}
-      upsertScenario={upsertScenario}
       markUsed={markUsed}
     />
   );
@@ -118,20 +118,17 @@ function LoadedConversationClient({
   scenarioId,
   initialMode,
   activeScenarios,
-  upsertScenario,
   markUsed,
 }: {
   scenarioId: string;
   initialMode?: WorkAction;
   activeScenarios: ReturnType<typeof useScenarioLibrary>["activeScenarios"];
-  upsertScenario: ReturnType<typeof useScenarioLibrary>["upsertScenario"];
   markUsed: ReturnType<typeof useScenarioLibrary>["markUsed"];
 }) {
   const scenario = activeScenarios.find((item) => item.id === scenarioId) || getScenarioById(scenarioId);
   const [session, setSession] = useState<ConversationSession>(() => createStableSession(scenarioId));
   const [activeAction, setActiveAction] = useState<WorkAction | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [isEditingScenario, setIsEditingScenario] = useState(false);
   const [showToOther, setShowToOther] = useState<DisplayOverlayState | null>(null);
   const tts = useElevenLabsTts();
 
@@ -197,8 +194,7 @@ function LoadedConversationClient({
     setSession((current) => {
       const draft = current.currentDraftReply;
       if (!draft?.spanish) return current;
-
-      if (draft.acceptedMessageId) {
+      if (!canCommitDraftReply(draft)) {
         return {
           ...current,
           updatedAt: Date.now(),
@@ -247,9 +243,9 @@ function LoadedConversationClient({
     updateSession({ activeMode: next });
   }
 
-  function handleCommitDraft(source: Extract<ConversationMessageSource, "played" | "shown" | "confirmed">) {
-    commitDraftReply(source);
-    const nextMode = getModeAfterDraftCommit(activeAction, source);
+  function handleCommitDraft(action: DraftCommitAction) {
+    commitDraftReply(getMessageSourceForDraftCommit(action));
+    const nextMode = getModeAfterDraftCommit(activeAction, action);
     if (nextMode !== activeAction) {
       setActiveAction(nextMode);
       if (nextMode) updateSession({ activeMode: nextMode });
@@ -315,24 +311,8 @@ function LoadedConversationClient({
 
   return (
     <div className="min-h-dvh bg-[#fbfaf7] text-stone-950">
-      <AppHeader title={scenario.name} subtitle="已载入相关背景" backHref="/" />
-      <main className="mx-auto max-w-4xl space-y-4 px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4">
-        <div className="flex items-start justify-between gap-3">
-          <ScenarioContext scenario={scenario} onEdit={() => setIsEditingScenario(true)} />
-          <details className="relative shrink-0">
-            <summary className="inline-flex min-h-10 w-10 cursor-pointer items-center justify-center rounded-full bg-white text-stone-600 shadow-[0_1px_0_rgba(28,25,23,0.08)]">
-              <Info size={17} />
-            </summary>
-            <div className="absolute right-0 z-20 mt-2 w-[min(82vw,320px)] rounded-[18px] bg-white p-4 text-[13px] leading-6 text-stone-700 shadow-2xl">
-              <p>1. 新对话先选谁先说。</p>
-              <p>2. 对方说完后会自动翻译并准备回答。</p>
-              <p>3. 自己说时可先修改中文或英文。</p>
-              <p>4. 播放西语或给对方看。</p>
-              <p>5. 历史只记录实际采用的回答。</p>
-            </div>
-          </details>
-        </div>
-
+      <AppHeader backHref="/" />
+      <main className="mx-auto max-w-3xl space-y-4 px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-4">
         {!activeAction ? (
           <section className="rounded-[24px] bg-white p-5 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)]">
             <p className="text-[13px] font-semibold text-stone-500">新对话</p>
@@ -440,16 +420,6 @@ function LoadedConversationClient({
       </main>
 
       <ShowToOtherModal text={showToOther?.text || null} onClose={handleCloseShowToOther} tts={tts} />
-      {isEditingScenario ? (
-        <ScenarioEditor
-          scenario={scenario}
-          onCancel={() => setIsEditingScenario(false)}
-          onSave={(next) => {
-            upsertScenario(next);
-            setIsEditingScenario(false);
-          }}
-        />
-      ) : null}
     </div>
   );
 }

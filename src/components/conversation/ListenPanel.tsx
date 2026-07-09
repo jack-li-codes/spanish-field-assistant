@@ -6,8 +6,9 @@ import { generateSpanish } from "@/lib/ai/generateSpanish";
 import { interpretSpanish } from "@/lib/ai/interpretSpanish";
 import { appendCommittedTranscript, isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
-import type { ConversationMessage, ConversationMessageSource, ConversationTurn, InterpretSpanishResult } from "@/lib/types/conversation";
+import type { ConversationMessage, ConversationTurn, InterpretSpanishResult } from "@/lib/types/conversation";
 import type { Scenario } from "@/lib/types/scenario";
+import type { DraftCommitAction } from "@/lib/conversation/displayModeLifecycle";
 import type { TtsProvider } from "@/lib/tts/types";
 import { createTurnId } from "@/lib/utils";
 import { RecordButton } from "@/components/audio/RecordButton";
@@ -25,7 +26,7 @@ export function ListenPanel(props: {
   onDraftReply: (reply: { spanish: string; chinese: string; english: string; id?: string }) => void;
   onUpdateTurn: (turnId: string, next: Partial<ConversationTurn>) => void;
   onShow: (text: string) => void;
-  onCommitDraft: (source: Extract<ConversationMessageSource, "played" | "shown" | "confirmed">) => void;
+  onCommitDraft: (action: DraftCommitAction) => void;
   tts: TtsProvider;
 }) {
   const speech = useBrowserSpeechProvider("es-MX");
@@ -33,7 +34,6 @@ export function ListenPanel(props: {
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [microphonePermission, setMicrophonePermission] = useState<PermissionState | "unknown">("unknown");
   const draftRef = useRef(props.draft);
   const propOnDraftChange = props.onDraftChange;
   const onDraftChange = useCallback(
@@ -49,29 +49,6 @@ export function ListenPanel(props: {
   useEffect(() => {
     draftRef.current = props.draft;
   }, [props.draft]);
-
-  useEffect(() => {
-    if (!navigator.permissions?.query) return;
-    let permissionStatus: PermissionStatus | null = null;
-    let canceled = false;
-
-    void navigator.permissions
-      .query({ name: "microphone" as PermissionName })
-      .then((status) => {
-        if (canceled) return;
-        permissionStatus = status;
-        setMicrophonePermission(status.state);
-        status.onchange = () => setMicrophonePermission(status.state);
-      })
-      .catch(() => {
-        if (!canceled) setMicrophonePermission("unknown");
-      });
-
-    return () => {
-      canceled = true;
-      if (permissionStatus) permissionStatus.onchange = null;
-    };
-  }, []);
 
   useEffect(() => {
     if (!speechFinalText) return;
@@ -183,11 +160,7 @@ export function ListenPanel(props: {
   }
 
   return (
-    <section className="space-y-4 rounded-[24px] bg-white p-4 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)]">
-      <div>
-        <p className="text-[13px] font-semibold text-blue-700">听对方</p>
-      </div>
-
+    <section className="space-y-4 rounded-[24px] bg-white p-5 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)] sm:p-6">
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
           isListening={speechBusy}
@@ -209,12 +182,7 @@ export function ListenPanel(props: {
         </button>
       </div>
 
-      <SpeechStatus status={speech.status} error={speech.error} />
-      {speech.status === "idle" ? (
-        <p className="text-[13px] leading-5 text-stone-500">
-          {microphonePermission === "granted" ? "麦克风已允许，点击开始说话" : "点击开始说话后将请求麦克风权限"}
-        </p>
-      ) : null}
+      {speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
       {speech.partialText ? (
         <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
           {speech.partialText}
@@ -226,6 +194,7 @@ export function ListenPanel(props: {
         value={props.draft}
         placeholder="听不清时也可以直接输入对方说的西班牙语。"
         onChange={onDraftChange}
+        hideLabel
       />
 
       {props.draft.trim() ? (

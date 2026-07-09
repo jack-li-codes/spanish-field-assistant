@@ -68,6 +68,23 @@ export function getSpeechStartTimeoutState() {
   };
 }
 
+export function getSpeechNoResultRetryState() {
+  return {
+    status: "idle" as SpeechStatus,
+    error: "这次没有识别到声音，请再点一次开始说话",
+  };
+}
+
+export function isRetryableStartedWithoutResultError(code: string, hasStarted: boolean, hasResult: boolean) {
+  if (!hasStarted || hasResult) return false;
+  return code === "aborted" || code === "no-speech" || code === "audio-capture" || code === "network" || code === "unknown";
+}
+
+export function isFatalSpeechErrorForSession(code: string, hasStarted: boolean, hasResult: boolean) {
+  if (isRetryableStartedWithoutResultError(code, hasStarted, hasResult)) return false;
+  return isFatalSpeechError(code);
+}
+
 export function shouldAcceptRecognitionEvent(activeSessionId: number, eventSessionId: number) {
   return activeSessionId === eventSessionId;
 }

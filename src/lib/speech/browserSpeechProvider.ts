@@ -8,9 +8,11 @@ import {
   collectSpeechResultText,
   consumeFinalTextBuffer,
   getDisposedRecognitionSessionId,
+  getSpeechNoResultRetryState,
   getSpeechStartTimeoutState,
   getSpeechStartFailureState,
-  isFatalSpeechError,
+  isFatalSpeechErrorForSession,
+  isRetryableStartedWithoutResultError,
   isSpeechStartBusy,
   shouldAcceptRecognitionCallback,
   shouldAutoRestartRecognition,
@@ -260,6 +262,10 @@ export function useBrowserSpeechProvider(
       const recognition = new Recognition();
       const recognitionInstanceId = nextRecognitionInstanceId;
       nextRecognitionInstanceId += 1;
+      let sessionHasStarted = false;
+      let sessionHasResult = false;
+      let sessionBestInterim = "";
+      let sessionHandledNoResult = false;
       recognition.lang = language;
       recognition.continuous = true;
       recognition.interimResults = true;
@@ -284,6 +290,7 @@ export function useBrowserSpeechProvider(
 
       recognition.onstart = () => {
         if (!isCurrentSession(sessionId, recognition)) return;
+        sessionHasStarted = true;
         clearStartTimeout();
         debugSpeech("recognition onstart", { sessionId, reason });
         setError(null);
@@ -303,6 +310,11 @@ export function useBrowserSpeechProvider(
 
         const { interim, committed } = collectSpeechResultText(event);
         const transcript = committed || interim;
+        if (transcript) {
+          sessionHasResult = true;
+          if (interim) sessionBestInterim = interim;
+          if (committed) sessionBestInterim = "";
+        }
         updateDebug({
           lastOnResultAt: Date.now(),
           lastTranscript: transcript,
@@ -334,12 +346,38 @@ export function useBrowserSpeechProvider(
         const code = event.error || "unknown";
         debugSpeech("recognition onerror", { sessionId, code });
         clearStartTimeout();
+        const retryableNoResult = isRetryableStartedWithoutResultError(code, sessionHasStarted, sessionHasResult);
+        const errorMessage = retryableNoResult ? getSpeechNoResultRetryState().error : getSpeechErrorMessage(code);
         updateDebug({
           lastErrorName: code,
-          lastErrorMessage: getSpeechErrorMessage(code),
+          lastErrorMessage: errorMessage,
           recognitionActive: recognitionRef.current === recognition,
           lastCallbackIgnoredAsStale: false,
         });
+
+        if (retryableNoResult) {
+          sessionHandledNoResult = true;
+          shouldRestartRef.current = false;
+          userStoppedRef.current = false;
+          userCanceledRef.current = true;
+          recognitionRef.current = null;
+          activeRecognitionInstanceIdRef.current = null;
+          activeSessionIdRef.current = getDisposedRecognitionSessionId(activeSessionIdRef.current);
+          detachRecognitionHandlers(recognition);
+          try {
+            recognition.abort();
+          } catch {}
+          setPartialText("");
+          setError(errorMessage);
+          setSpeechStatus("idle");
+          updateDebug({
+            listenSessionId: activeSessionIdRef.current,
+            recognitionInstanceId: null,
+            recognitionActive: false,
+            lastStartResult: "failed",
+          });
+          return;
+        }
 
         if (code === "aborted") {
           if (userCanceledRef.current) {
@@ -352,7 +390,7 @@ export function useBrowserSpeechProvider(
           return;
         }
 
-        if (isFatalSpeechError(code)) {
+        if (isFatalSpeechErrorForSession(code, sessionHasStarted, sessionHasResult)) {
           fatalErrorRef.current = true;
           shouldRestartRef.current = false;
           setError(getSpeechErrorMessage(code));
@@ -373,6 +411,36 @@ export function useBrowserSpeechProvider(
         }
 
         clearStartTimeout();
+
+        if (sessionBestInterim && !finalTextRef.current) {
+          appendFinalText(sessionBestInterim);
+          setPartialText("");
+        }
+
+        if (sessionHasStarted && !sessionHasResult && !sessionHandledNoResult) {
+          const retryState = getSpeechNoResultRetryState();
+          shouldRestartRef.current = false;
+          userStoppedRef.current = false;
+          userCanceledRef.current = true;
+          recognitionRef.current = null;
+          activeRecognitionInstanceIdRef.current = null;
+          activeSessionIdRef.current = getDisposedRecognitionSessionId(activeSessionIdRef.current);
+          detachRecognitionHandlers(recognition);
+          setPartialText("");
+          setError(retryState.error);
+          setSpeechStatus(retryState.status);
+          updateDebug({
+            listenSessionId: activeSessionIdRef.current,
+            lastOnEndAt: Date.now(),
+            recognitionInstanceId: null,
+            lastErrorName: "no-result",
+            lastErrorMessage: retryState.error,
+            recognitionActive: false,
+            lastCallbackIgnoredAsStale: false,
+          });
+          return;
+        }
+
         recognitionRef.current = null;
         activeRecognitionInstanceIdRef.current = null;
         updateDebug({

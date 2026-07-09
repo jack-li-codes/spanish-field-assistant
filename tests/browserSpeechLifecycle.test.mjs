@@ -29,9 +29,12 @@ const {
   consumeFinalTextBuffer,
   getDisposedRecognitionSessionId,
   getNextListenSessionKey,
+  getSpeechNoResultRetryState,
   getSpeechStartFailureState,
   getSpeechStartTimeoutState,
+  isFatalSpeechErrorForSession,
   isSpeechStartBusy,
+  isRetryableStartedWithoutResultError,
   shouldAcceptRecognitionCallback,
   shouldAcceptRecognitionEvent,
   shouldAutoRestartRecognition,
@@ -293,4 +296,51 @@ test("start timeout returns to retryable idle instead of staying busy", () => {
     error: "没有开始录音，请再点一次开始说话",
   });
   assert.equal(isSpeechStartBusy(timeoutState.status), false);
+});
+
+test("onstart without onresult then aborted is a retryable no-speech failure", () => {
+  const retryState = getSpeechNoResultRetryState();
+
+  assert.equal(isRetryableStartedWithoutResultError("aborted", true, false), true);
+  assert.equal(isFatalSpeechErrorForSession("aborted", true, false), false);
+  assert.deepEqual(retryState, {
+    status: "idle",
+    error: "这次没有识别到声音，请再点一次开始说话",
+  });
+  assert.equal(isSpeechStartBusy(retryState.status), false);
+});
+
+test("after onstart-without-result failure, the next tap can start a fresh recognition session", () => {
+  const failedSession = 20;
+  const disposedSession = getDisposedRecognitionSessionId(failedSession);
+  const nextStartSession = getDisposedRecognitionSessionId(disposedSession);
+
+  assert.equal(isRetryableStartedWithoutResultError("aborted", true, false), true);
+  assert.equal(isSpeechStartBusy(getSpeechNoResultRetryState().status), false);
+  assert.equal(nextStartSession, 22);
+});
+
+test("permission granted plus aborted does not map to microphone missing", () => {
+  assert.equal(isRetryableStartedWithoutResultError("audio-capture", true, false), true);
+  assert.equal(isFatalSpeechErrorForSession("audio-capture", true, false), false);
+  assert.equal(isFatalSpeechErrorForSession("audio-capture", false, false), true);
+});
+
+test("interim result is accepted as transcript when no final result arrives", () => {
+  const event = {
+    resultIndex: 0,
+    results: {
+      0: { isFinal: false, 0: { transcript: " necesito ayuda " } },
+      length: 1,
+    },
+  };
+
+  assert.deepEqual(collectSpeechResultText(event), {
+    committed: "",
+    interim: "necesito ayuda",
+  });
+  assert.deepEqual(consumeFinalTextBuffer(appendFinalTextBuffer("", collectSpeechResultText(event).interim)), {
+    committed: "necesito ayuda",
+    remaining: "",
+  });
 });

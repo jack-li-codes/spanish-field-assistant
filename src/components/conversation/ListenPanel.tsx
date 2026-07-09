@@ -19,7 +19,6 @@ export function ListenPanel(props: {
   scenarioId: string;
   scenario: Scenario;
   draft: string;
-  startSignal: number;
   recentTurns: ConversationTurn[];
   onDraftChange: (value: string) => void;
   onOtherMessage: (message: ConversationMessage) => void;
@@ -34,6 +33,7 @@ export function ListenPanel(props: {
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [microphonePermission, setMicrophonePermission] = useState<PermissionState | "unknown">("unknown");
   const draftRef = useRef(props.draft);
   const propOnDraftChange = props.onDraftChange;
   const onDraftChange = useCallback(
@@ -51,10 +51,27 @@ export function ListenPanel(props: {
   }, [props.draft]);
 
   useEffect(() => {
-    if (!props.startSignal || speechBusy || isInterpreting) return;
-    void speech.start();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.startSignal]);
+    if (!navigator.permissions?.query) return;
+    let permissionStatus: PermissionStatus | null = null;
+    let canceled = false;
+
+    void navigator.permissions
+      .query({ name: "microphone" as PermissionName })
+      .then((status) => {
+        if (canceled) return;
+        permissionStatus = status;
+        setMicrophonePermission(status.state);
+        status.onchange = () => setMicrophonePermission(status.state);
+      })
+      .catch(() => {
+        if (!canceled) setMicrophonePermission("unknown");
+      });
+
+    return () => {
+      canceled = true;
+      if (permissionStatus) permissionStatus.onchange = null;
+    };
+  }, []);
 
   useEffect(() => {
     if (!speechFinalText) return;
@@ -193,6 +210,11 @@ export function ListenPanel(props: {
       </div>
 
       <SpeechStatus status={speech.status} error={speech.error} />
+      {speech.status === "idle" ? (
+        <p className="text-[13px] leading-5 text-stone-500">
+          {microphonePermission === "granted" ? "麦克风已允许，点击开始说话" : "点击开始说话后将请求麦克风权限"}
+        </p>
+      ) : null}
       {speech.partialText ? (
         <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
           {speech.partialText}

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowRight, Plus, Search, Mic } from "lucide-react";
+import { ArrowRight, Plus, Search } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useScenarioLibrary } from "@/lib/storage/scenarioLibrary";
 import { saveCurrentScenarioId } from "@/lib/storage/scenarioStorage";
@@ -82,25 +82,14 @@ function HydratedHomeClient() {
   return (
     <main className="min-h-dvh bg-[#fbfaf7] px-4 pb-[calc(2rem+env(safe-area-inset-bottom))] pt-8 text-stone-950">
       <section className="mx-auto max-w-3xl">
-        <section className="grid grid-cols-[minmax(0,1fr)_56px] gap-2 sm:grid-cols-[minmax(0,1.6fr)_minmax(180px,1fr)_56px]">
-          <Link
-            href="/conversation?scenario=free-talk"
-            onClick={() => {
-              saveCurrentScenarioId("free-talk");
-              markUsed("free-talk");
-            }}
-            className="col-span-2 flex min-h-14 items-center justify-center gap-2 rounded-full bg-stone-950 px-5 text-[16px] font-semibold text-white shadow-[0_16px_36px_rgba(28,25,23,0.16)] sm:col-span-1"
-          >
-            <Mic size={19} />
-            开始自由对话
-          </Link>
+        <section className="grid grid-cols-[minmax(0,1fr)_56px] gap-2">
           <select value={selected?.id || ""} onChange={(event) => setSelectedId(event.target.value)} className="min-h-14 min-w-0 rounded-full border border-stone-200 bg-white px-4 text-[15px] font-medium text-stone-900 shadow-[0_1px_0_rgba(28,25,23,0.08)]">
             {activeScenarios.map((scenario) => (
               <option key={scenario.id} value={scenario.id}>{scenario.name}</option>
             ))}
           </select>
           <Link
-            href={`/conversation?scenario=${selected?.id || "free-talk"}`}
+            href={`/conversation?scenario=${selected?.id || "free-talk"}&initialMode=speak`}
             aria-label="使用当前场景开始"
             title="使用当前场景开始"
             onClick={() => {

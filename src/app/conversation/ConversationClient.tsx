@@ -17,6 +17,13 @@ import {
   saveConversationSession,
 } from "@/lib/storage/conversationStorage";
 import { saveCurrentScenarioId } from "@/lib/storage/scenarioStorage";
+import {
+  createDisplayOverlayState,
+  getModeAfterDisplayClose,
+  getModeAfterDraftCommit,
+  type DisplayOverlayState,
+} from "@/lib/conversation/displayModeLifecycle";
+import { getInitialConversationMode, type ConversationWorkMode } from "@/lib/conversation/modeLifecycle";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { ScenarioContext } from "@/components/scenario/ScenarioContext";
 import { ScenarioEditor } from "@/components/scenario/ScenarioEditor";
@@ -25,7 +32,7 @@ import { ListenPanel } from "@/components/conversation/ListenPanel";
 import { ConversationHistory } from "@/components/conversation/ConversationHistory";
 import { ShowToOtherModal } from "@/components/conversation/ShowToOtherModal";
 
-type WorkAction = "listen" | "speak";
+type WorkAction = ConversationWorkMode;
 
 function createStableSession(scenarioId: string): ConversationSession {
   return {
@@ -61,7 +68,7 @@ function ConversationSkeleton() {
   );
 }
 
-export function ConversationClient({ scenarioId }: { scenarioId: string }) {
+export function ConversationClient({ scenarioId, initialMode }: { scenarioId: string; initialMode?: WorkAction }) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -79,10 +86,10 @@ export function ConversationClient({ scenarioId }: { scenarioId: string }) {
     return <ConversationSkeleton />;
   }
 
-  return <MountedConversationClient scenarioId={scenarioId} />;
+  return <MountedConversationClient scenarioId={scenarioId} initialMode={initialMode} />;
 }
 
-function MountedConversationClient({ scenarioId }: { scenarioId: string }) {
+function MountedConversationClient({ scenarioId, initialMode }: { scenarioId: string; initialMode?: WorkAction }) {
   const { activeScenarios, hasHydrated: scenariosLoaded, upsertScenario, markUsed } = useScenarioLibrary();
 
   if (!scenariosLoaded) {
@@ -99,6 +106,7 @@ function MountedConversationClient({ scenarioId }: { scenarioId: string }) {
     <LoadedConversationClient
       key={scenarioId}
       scenarioId={scenarioId}
+      initialMode={initialMode}
       activeScenarios={activeScenarios}
       upsertScenario={upsertScenario}
       markUsed={markUsed}
@@ -108,11 +116,13 @@ function MountedConversationClient({ scenarioId }: { scenarioId: string }) {
 
 function LoadedConversationClient({
   scenarioId,
+  initialMode,
   activeScenarios,
   upsertScenario,
   markUsed,
 }: {
   scenarioId: string;
+  initialMode?: WorkAction;
   activeScenarios: ReturnType<typeof useScenarioLibrary>["activeScenarios"];
   upsertScenario: ReturnType<typeof useScenarioLibrary>["upsertScenario"];
   markUsed: ReturnType<typeof useScenarioLibrary>["markUsed"];
@@ -121,21 +131,25 @@ function LoadedConversationClient({
   const [session, setSession] = useState<ConversationSession>(() => createStableSession(scenarioId));
   const [activeAction, setActiveAction] = useState<WorkAction | null>(null);
   const [loaded, setLoaded] = useState(false);
-  const [listenStartSignal, setListenStartSignal] = useState(0);
   const [isEditingScenario, setIsEditingScenario] = useState(false);
-  const [showText, setShowText] = useState<string | null>(null);
+  const [showToOther, setShowToOther] = useState<DisplayOverlayState | null>(null);
   const tts = useElevenLabsTts();
 
   useEffect(() => {
     const saved = loadConversationSession(scenario.id);
     const nextSession = saved.scenarioId === scenario.id ? saved : { ...saved, scenarioId: scenario.id };
     const hasStarted = nextSession.messages.length > 0 || Boolean(nextSession.currentDraftReply);
+    const nextActiveAction = getInitialConversationMode({
+      initialMode,
+      savedMode: nextSession.activeMode,
+      hasStarted,
+    });
     /* eslint-disable react-hooks/set-state-in-effect */
-    setSession(nextSession);
-    setActiveAction(hasStarted ? nextSession.activeMode : null);
+    setSession(initialMode ? { ...nextSession, activeMode: initialMode } : nextSession);
+    setActiveAction(nextActiveAction);
     setLoaded(true);
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [scenario.id]);
+  }, [initialMode, scenario.id]);
 
   useEffect(() => {
     if (!loaded) return;
@@ -230,17 +244,28 @@ function LoadedConversationClient({
   function chooseAction(next: WorkAction) {
     tts.stop();
     setActiveAction(next);
-    if (next === "listen") {
-      setListenStartSignal((value) => value + 1);
-    }
     updateSession({ activeMode: next });
   }
 
   function handleCommitDraft(source: Extract<ConversationMessageSource, "played" | "shown" | "confirmed">) {
     commitDraftReply(source);
-    if (activeAction === "speak") {
-      setActiveAction("listen");
-      updateSession({ activeMode: "listen" });
+    const nextMode = getModeAfterDraftCommit(activeAction, source);
+    if (nextMode !== activeAction) {
+      setActiveAction(nextMode);
+      if (nextMode) updateSession({ activeMode: nextMode });
+    }
+  }
+
+  function handleShowToOther(text: string) {
+    setShowToOther(createDisplayOverlayState(text, activeAction));
+  }
+
+  function handleCloseShowToOther() {
+    const returnMode = getModeAfterDisplayClose(showToOther, activeAction);
+    setShowToOther(null);
+    if (returnMode && returnMode !== activeAction) {
+      setActiveAction(returnMode);
+      updateSession({ activeMode: returnMode });
     }
   }
 
@@ -321,7 +346,7 @@ function LoadedConversationClient({
                 <Headphones size={24} />
                 <span>
                   <span className="block text-[17px] font-semibold">对方先说</span>
-                  <span className="mt-1 block text-[13px] text-blue-800">直接开始听西班牙语</span>
+                  <span className="mt-1 block text-[13px] text-blue-800">进入后手动开始听西班牙语</span>
                 </span>
               </button>
               <button
@@ -367,13 +392,12 @@ function LoadedConversationClient({
                 scenarioId={scenario.id}
                 scenario={scenario}
                 draft={session.listenDraft}
-                startSignal={listenStartSignal}
                 recentTurns={session.turns.slice(-6)}
                 onDraftChange={(listenDraft) => updateSession({ listenDraft })}
                 onOtherMessage={addMessage}
                 onDraftReply={updateDraftReply}
                 onUpdateTurn={updateTurn}
-                onShow={setShowText}
+                onShow={handleShowToOther}
                 onCommitDraft={handleCommitDraft}
                 tts={tts}
               />
@@ -387,7 +411,7 @@ function LoadedConversationClient({
                 onDraftReply={updateDraftReply}
                 onClearDraftReply={() => updateSession({ currentDraftReply: undefined, latestSpanish: "" })}
                 onUpdateTurn={updateTurn}
-                onShow={setShowText}
+                onShow={handleShowToOther}
                 onCommitDraft={handleCommitDraft}
                 tts={tts}
               />
@@ -415,7 +439,7 @@ function LoadedConversationClient({
         ) : null}
       </main>
 
-      <ShowToOtherModal text={showText} onClose={() => setShowText(null)} tts={tts} />
+      <ShowToOtherModal text={showToOther?.text || null} onClose={handleCloseShowToOther} tts={tts} />
       {isEditingScenario ? (
         <ScenarioEditor
           scenario={scenario}

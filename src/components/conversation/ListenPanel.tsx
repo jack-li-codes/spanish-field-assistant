@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Languages, RotateCcw } from "lucide-react";
 import { generateSpanish } from "@/lib/ai/generateSpanish";
 import { interpretSpanish } from "@/lib/ai/interpretSpanish";
@@ -10,7 +10,9 @@ import {
   isSpeechStartBusy,
 } from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
+import { useMediaRecorderTranscriptionProvider } from "@/lib/speech/mediaRecorderTranscriptionProvider";
 import type { SpeechInputProvider } from "@/lib/speech/types";
+import { isMobileBrowser } from "@/lib/platform/mobile";
 import type { ConversationMessage, ConversationTurn, InterpretSpanishResult } from "@/lib/types/conversation";
 import type { Scenario } from "@/lib/types/scenario";
 import type { DraftCommitAction } from "@/lib/conversation/displayModeLifecycle";
@@ -20,6 +22,12 @@ import { RecordButton } from "@/components/audio/RecordButton";
 import { SpeechStatus } from "@/components/audio/SpeechStatus";
 import { ReplyCard } from "@/components/conversation/ReplyCard";
 import { TranscriptEditor } from "@/components/conversation/TranscriptEditor";
+
+const noopSubscribe = () => () => {};
+
+function useIsMobileBrowser() {
+  return useSyncExternalStore(noopSubscribe, isMobileBrowser, () => false);
+}
 
 type ListenPanelProps = {
   scenarioId: string;
@@ -63,6 +71,8 @@ function ListenPanelRound(
   }
 ) {
   const speech = useBrowserSpeechProvider("es-MX", { startTimeoutMs: 2_000 });
+  const mobileSpeech = useMediaRecorderTranscriptionProvider("es-MX");
+  const useMobileSpeechFallback = useIsMobileBrowser();
   const [result, setResult] = useState<InterpretSpanishResult | null>(null);
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isInterpreting, setIsInterpreting] = useState(false);
@@ -77,24 +87,42 @@ function ListenPanelRound(
     [propOnDraftChange]
   );
   const speechFinalText = speech.finalText;
-  const speechBusy = isSpeechStartBusy(speech.status);
+  const mobileSpeechBusy = mobileSpeech.status === "recording" || mobileSpeech.status === "transcribing";
+  const speechBusy = useMobileSpeechFallback ? mobileSpeechBusy : isSpeechStartBusy(speech.status);
   const onClearDraftReply = props.onClearDraftReply;
   const onRestartListenSession = props.onRestartListenSession;
 
   const resetListenRound = useCallback(() => {
-    speech.reset();
+    if (useMobileSpeechFallback) {
+      mobileSpeech.reset();
+      void mobileSpeech.startRecording();
+    } else {
+      speech.reset();
+      onRestartListenSession();
+    }
     onDraftChange("");
     setResult(null);
     setCurrentTurnId(null);
     setError(null);
     onClearDraftReply();
-    onRestartListenSession();
-  }, [onClearDraftReply, onDraftChange, onRestartListenSession, speech]);
+  }, [mobileSpeech, onClearDraftReply, onDraftChange, onRestartListenSession, speech, useMobileSpeechFallback]);
 
   const startListenRound = useCallback(() => {
+    if (useMobileSpeechFallback) {
+      void mobileSpeech.startRecording();
+      return;
+    }
     speech.reset();
     speech.start();
-  }, [speech]);
+  }, [mobileSpeech, speech, useMobileSpeechFallback]);
+
+  const stopListenRound = useCallback(() => {
+    if (useMobileSpeechFallback) {
+      mobileSpeech.stopRecording();
+      return;
+    }
+    speech.stop();
+  }, [mobileSpeech, speech, useMobileSpeechFallback]);
 
   useEffect(() => {
     draftRef.current = props.draft;
@@ -114,6 +142,17 @@ function ListenPanelRound(
     void runInterpret("normal", nextText);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [speechFinalText]);
+
+  useEffect(() => {
+    if (!useMobileSpeechFallback || !mobileSpeech.transcript) return;
+    const committedText = mobileSpeech.consumeTranscript();
+    if (!committedText) return;
+    const nextText = appendCommittedTranscript("", committedText);
+    draftRef.current = nextText;
+    onDraftChange(nextText);
+    void runInterpret("normal", nextText);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mobileSpeech.transcript, useMobileSpeechFallback]);
 
   async function runInterpret(variant: "normal" | "shorter" = "normal", overrideText?: string) {
     const spanishText = (overrideText || props.draft).trim();
@@ -215,7 +254,7 @@ function ListenPanelRound(
         <RecordButton
           isListening={speechBusy}
           onStart={startListenRound}
-          onStop={speech.stop}
+          onStop={stopListenRound}
           disabled={isInterpreting && !speechBusy}
         />
         <button
@@ -228,12 +267,20 @@ function ListenPanelRound(
         </button>
       </div>
 
-      {speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
-      {speech.status === "idle" && speech.error ? (
+      {!useMobileSpeechFallback && speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
+      {useMobileSpeechFallback && mobileSpeech.status === "transcribing" ? (
+        <div className="text-[13px] leading-5 text-stone-500">
+          <span className="font-medium text-stone-700">正在转写…</span>
+        </div>
+      ) : null}
+      {!useMobileSpeechFallback && speech.status === "idle" && speech.error ? (
         <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[14px] leading-6 text-amber-900">{speech.error}</p>
       ) : null}
+      {useMobileSpeechFallback && mobileSpeech.error ? (
+        <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[14px] leading-6 text-amber-900">{mobileSpeech.error}</p>
+      ) : null}
       {props.debugSpeechEnabled ? <ListenSpeechDebugPanel speech={speech} listenSessionKey={props.listenSessionKey} /> : null}
-      {speech.partialText ? (
+      {!useMobileSpeechFallback && speech.partialText ? (
         <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
           {speech.partialText}
         </p>

@@ -4,8 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Languages, RotateCcw } from "lucide-react";
 import { generateSpanish } from "@/lib/ai/generateSpanish";
 import { interpretSpanish } from "@/lib/ai/interpretSpanish";
-import { appendCommittedTranscript, isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
+import {
+  appendCommittedTranscript,
+  getNextListenSessionKey,
+  isSpeechStartBusy,
+} from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
+import type { SpeechInputProvider } from "@/lib/speech/types";
 import type { ConversationMessage, ConversationTurn, InterpretSpanishResult } from "@/lib/types/conversation";
 import type { Scenario } from "@/lib/types/scenario";
 import type { DraftCommitAction } from "@/lib/conversation/displayModeLifecycle";
@@ -16,7 +21,7 @@ import { SpeechStatus } from "@/components/audio/SpeechStatus";
 import { ReplyCard } from "@/components/conversation/ReplyCard";
 import { TranscriptEditor } from "@/components/conversation/TranscriptEditor";
 
-export function ListenPanel(props: {
+type ListenPanelProps = {
   scenarioId: string;
   scenario: Scenario;
   draft: string;
@@ -29,8 +34,35 @@ export function ListenPanel(props: {
   onShow: (text: string) => void;
   onCommitDraft: (action: DraftCommitAction) => void;
   tts: TtsProvider;
-}) {
-  const speech = useBrowserSpeechProvider("es-MX");
+  debugSpeech?: boolean;
+};
+
+export function ListenPanel(props: ListenPanelProps) {
+  const [listenSessionKey, setListenSessionKey] = useState(0);
+
+  const restartListenSession = useCallback(() => {
+    setListenSessionKey((current) => getNextListenSessionKey(current));
+  }, []);
+
+  return (
+    <ListenPanelRound
+      key={listenSessionKey}
+      {...props}
+      debugSpeechEnabled={Boolean(props.debugSpeech)}
+      listenSessionKey={listenSessionKey}
+      onRestartListenSession={restartListenSession}
+    />
+  );
+}
+
+function ListenPanelRound(
+  props: ListenPanelProps & {
+    debugSpeechEnabled: boolean;
+    listenSessionKey: number;
+    onRestartListenSession: () => void;
+  }
+) {
+  const speech = useBrowserSpeechProvider("es-MX", { startTimeoutMs: 2_000 });
   const [result, setResult] = useState<InterpretSpanishResult | null>(null);
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isInterpreting, setIsInterpreting] = useState(false);
@@ -47,6 +79,7 @@ export function ListenPanel(props: {
   const speechFinalText = speech.finalText;
   const speechBusy = isSpeechStartBusy(speech.status);
   const onClearDraftReply = props.onClearDraftReply;
+  const onRestartListenSession = props.onRestartListenSession;
 
   const resetListenRound = useCallback(() => {
     speech.reset();
@@ -55,7 +88,8 @@ export function ListenPanel(props: {
     setCurrentTurnId(null);
     setError(null);
     onClearDraftReply();
-  }, [onClearDraftReply, onDraftChange, speech]);
+    onRestartListenSession();
+  }, [onClearDraftReply, onDraftChange, onRestartListenSession, speech]);
 
   const startListenRound = useCallback(() => {
     speech.reset();
@@ -198,6 +232,7 @@ export function ListenPanel(props: {
       {speech.status === "idle" && speech.error ? (
         <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[14px] leading-6 text-amber-900">{speech.error}</p>
       ) : null}
+      {props.debugSpeechEnabled ? <ListenSpeechDebugPanel speech={speech} listenSessionKey={props.listenSessionKey} /> : null}
       {speech.partialText ? (
         <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
           {speech.partialText}
@@ -252,5 +287,42 @@ export function ListenPanel(props: {
         isBusy={isInterpreting}
       />
     </section>
+  );
+}
+
+function formatDebugTime(value: number | null) {
+  if (!value) return "-";
+  return new Date(value).toLocaleTimeString();
+}
+
+function ListenSpeechDebugPanel(props: { speech: SpeechInputProvider; listenSessionKey: number }) {
+  const debug = props.speech.debug;
+  const rows = [
+    ["speech supported", String(props.speech.isSupported)],
+    ["status", props.speech.status],
+    ["listen session id", `${props.listenSessionKey} / ${debug.listenSessionId}`],
+    ["recognition instance id", debug.recognitionInstanceId === null ? "-" : String(debug.recognitionInstanceId)],
+    ["last start attempt", formatDebugTime(debug.lastStartAttemptAt)],
+    ["last start result", debug.lastStartResult],
+    ["last error", [debug.lastErrorName, debug.lastErrorMessage].filter(Boolean).join(": ") || "-"],
+    ["last onstart", formatDebugTime(debug.lastOnStartAt)],
+    ["last onresult", formatDebugTime(debug.lastOnResultAt)],
+    ["last onend", formatDebugTime(debug.lastOnEndAt)],
+    ["last transcript", debug.lastTranscript || "-"],
+    ["permission state", debug.permissionState],
+    ["recognition active", String(debug.recognitionActive)],
+    ["last stale callback ignored", String(debug.lastCallbackIgnoredAsStale)],
+  ];
+
+  return (
+    <div className="space-y-1 rounded-[14px] border border-amber-200 bg-amber-50 px-3 py-2 font-mono text-[11px] leading-5 text-amber-950">
+      <p className="font-semibold">speech debug</p>
+      {rows.map(([label, value]) => (
+        <div key={label} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1.3fr)] gap-2">
+          <span className="text-amber-800">{label}</span>
+          <span className="break-words">{value}</span>
+        </div>
+      ))}
+    </div>
   );
 }

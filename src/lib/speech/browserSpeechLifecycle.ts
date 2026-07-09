@@ -61,6 +61,13 @@ export function getSpeechStartFailureState(errorName: string) {
   };
 }
 
+export function getSpeechStartTimeoutState() {
+  return {
+    status: "idle" as SpeechStatus,
+    error: "没有开始录音，请再点一次开始说话",
+  };
+}
+
 export function shouldAcceptRecognitionEvent(activeSessionId: number, eventSessionId: number) {
   return activeSessionId === eventSessionId;
 }
@@ -75,6 +82,15 @@ export function shouldAcceptRecognitionCallback(input: {
 
 export function getDisposedRecognitionSessionId(currentSessionId: number) {
   return currentSessionId + 1;
+}
+
+export function getNextListenSessionKey(currentSessionKey: number) {
+  return currentSessionKey + 1;
+}
+
+export function shouldShowSpeechDebugPanel(search: string | URLSearchParams) {
+  const params = typeof search === "string" ? new URLSearchParams(search.startsWith("?") ? search.slice(1) : search) : search;
+  return params.get("debugSpeech") === "1";
 }
 
 export function shouldAutoRestartRecognition(input: RestartDecisionInput): RestartDecision {

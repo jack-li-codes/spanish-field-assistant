@@ -2,12 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LanguageCode, SpeechStatus } from "@/lib/types/conversation";
-import type { SpeechInputProvider } from "@/lib/speech/types";
+import type { SpeechDebugSnapshot, SpeechInputProvider } from "@/lib/speech/types";
 import {
   appendFinalTextBuffer,
   collectSpeechResultText,
   consumeFinalTextBuffer,
   getDisposedRecognitionSessionId,
+  getSpeechStartTimeoutState,
   getSpeechStartFailureState,
   isFatalSpeechError,
   isSpeechStartBusy,
@@ -43,6 +44,11 @@ declare global {
 const AUTO_RESTART_DELAY_MS = 300;
 const RESTART_WINDOW_MS = 10_000;
 const MAX_RESTARTS_IN_WINDOW = 5;
+let nextRecognitionInstanceId = 1;
+
+type BrowserSpeechProviderOptions = {
+  startTimeoutMs?: number;
+};
 
 function debugSpeech(event: string, details: Record<string, unknown> = {}) {
   if (process.env.NODE_ENV !== "development") return;
@@ -72,9 +78,31 @@ function detachRecognitionHandlers(recognition: BrowserSpeechRecognition) {
   recognition.onend = null;
 }
 
-export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputProvider {
+function createInitialDebugSnapshot(): SpeechDebugSnapshot {
+  return {
+    listenSessionId: 0,
+    recognitionInstanceId: null,
+    lastStartAttemptAt: null,
+    lastStartResult: "none",
+    lastErrorName: null,
+    lastErrorMessage: null,
+    lastOnStartAt: null,
+    lastOnResultAt: null,
+    lastOnEndAt: null,
+    lastTranscript: "",
+    permissionState: "unknown",
+    recognitionActive: false,
+    lastCallbackIgnoredAsStale: false,
+  };
+}
+
+export function useBrowserSpeechProvider(
+  language: LanguageCode,
+  options: BrowserSpeechProviderOptions = {}
+): SpeechInputProvider {
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
   const activeSessionIdRef = useRef(0);
+  const activeRecognitionInstanceIdRef = useRef<number | null>(null);
   const shouldRestartRef = useRef(false);
   const userStoppedRef = useRef(false);
   const userCanceledRef = useRef(false);
@@ -82,16 +110,19 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
   const statusRef = useRef<SpeechStatus>("idle");
   const finalTextRef = useRef("");
   const restartTimerRef = useRef<number | null>(null);
+  const startTimeoutRef = useRef<number | null>(null);
   const restartWindowStartRef = useRef(0);
   const restartCountRef = useRef(0);
   const firstInterimAtRef = useRef<number | null>(null);
   const firstFinalAtRef = useRef<number | null>(null);
   const createRecognitionRef = useRef<(reason: "user-start" | "auto-restart") => void>(() => {});
+  const isMountedRef = useRef(false);
 
   const [partialText, setPartialText] = useState("");
   const [finalText, setFinalText] = useState("");
   const [status, setStatus] = useState<SpeechStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  const [debug, setDebug] = useState<SpeechDebugSnapshot>(() => createInitialDebugSnapshot());
 
   const isSupported =
     typeof window !== "undefined" && Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
@@ -102,10 +133,21 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
     setStatus(resolved);
   }, []);
 
+  const updateDebug = useCallback((next: Partial<SpeechDebugSnapshot>) => {
+    if (!isMountedRef.current) return;
+    setDebug((current) => ({ ...current, ...next }));
+  }, []);
+
   const clearRestartTimer = useCallback(() => {
     if (!restartTimerRef.current) return;
     window.clearTimeout(restartTimerRef.current);
     restartTimerRef.current = null;
+  }, []);
+
+  const clearStartTimeout = useCallback(() => {
+    if (!startTimeoutRef.current) return;
+    window.clearTimeout(startTimeoutRef.current);
+    startTimeoutRef.current = null;
   }, []);
 
   const clearFinalText = useCallback(() => {
@@ -127,22 +169,33 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
   }, []);
 
   const isCurrentSession = useCallback((sessionId: number, recognition: BrowserSpeechRecognition) => {
-    return shouldAcceptRecognitionCallback({
+    const isCurrent = shouldAcceptRecognitionCallback({
       activeSessionId: activeSessionIdRef.current,
       eventSessionId: sessionId,
       recognitionMatches: recognitionRef.current === recognition,
     });
-  }, []);
+    if (!isCurrent) updateDebug({ lastCallbackIgnoredAsStale: true });
+    return isCurrent;
+  }, [updateDebug]);
 
   const disposeRecognition = useCallback(
-    (options: { advanceSession?: boolean } = {}) => {
+    (options: { advanceSession?: boolean; clearDebugError?: boolean } = {}) => {
       clearRestartTimer();
+      clearStartTimeout();
       if (options.advanceSession) {
         activeSessionIdRef.current = getDisposedRecognitionSessionId(activeSessionIdRef.current);
       }
 
       const recognition = recognitionRef.current;
       recognitionRef.current = null;
+      activeRecognitionInstanceIdRef.current = null;
+      updateDebug({
+        listenSessionId: activeSessionIdRef.current,
+        recognitionInstanceId: null,
+        recognitionActive: false,
+        lastCallbackIgnoredAsStale: false,
+        ...(options.clearDebugError ? { lastErrorName: null, lastErrorMessage: null } : {}),
+      });
       if (!recognition) return;
 
       detachRecognitionHandlers(recognition);
@@ -150,8 +203,41 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
         recognition.abort();
       } catch {}
     },
-    [clearRestartTimer]
+    [clearRestartTimer, clearStartTimeout, updateDebug]
   );
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    return () => {
+      isMountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (typeof navigator === "undefined" || !navigator.permissions?.query) return;
+
+    let permissionStatus: PermissionStatus | null = null;
+    let disposed = false;
+
+    void navigator.permissions
+      .query({ name: "microphone" as PermissionName })
+      .then((statusResult) => {
+        if (disposed) return;
+        permissionStatus = statusResult;
+        updateDebug({ permissionState: statusResult.state });
+        statusResult.onchange = () => {
+          updateDebug({ permissionState: statusResult.state });
+        };
+      })
+      .catch(() => {
+        updateDebug({ permissionState: "unknown" });
+      });
+
+    return () => {
+      disposed = true;
+      if (permissionStatus) permissionStatus.onchange = null;
+    };
+  }, [updateDebug]);
 
   const createRecognition = useCallback(
     (reason: "user-start" | "auto-restart") => {
@@ -172,25 +258,57 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
       activeSessionIdRef.current = sessionId;
 
       const recognition = new Recognition();
+      const recognitionInstanceId = nextRecognitionInstanceId;
+      nextRecognitionInstanceId += 1;
       recognition.lang = language;
       recognition.continuous = true;
       recognition.interimResults = true;
       recognitionRef.current = recognition;
+      activeRecognitionInstanceIdRef.current = recognitionInstanceId;
       firstInterimAtRef.current = null;
       firstFinalAtRef.current = null;
+      updateDebug({
+        listenSessionId: sessionId,
+        recognitionInstanceId,
+        lastStartAttemptAt: Date.now(),
+        lastStartResult: "called",
+        lastErrorName: null,
+        lastErrorMessage: null,
+        lastOnStartAt: null,
+        lastOnResultAt: null,
+        lastOnEndAt: null,
+        lastTranscript: "",
+        recognitionActive: true,
+        lastCallbackIgnoredAsStale: false,
+      });
 
       recognition.onstart = () => {
         if (!isCurrentSession(sessionId, recognition)) return;
+        clearStartTimeout();
         debugSpeech("recognition onstart", { sessionId, reason });
         setError(null);
         setPartialText("");
         setSpeechStatus("listening");
+        updateDebug({
+          lastStartResult: "started",
+          lastOnStartAt: Date.now(),
+          recognitionActive: true,
+          lastCallbackIgnoredAsStale: false,
+        });
       };
 
       recognition.onresult = (event: BrowserSpeechRecognitionEvent) => {
         if (!isCurrentSession(sessionId, recognition)) return;
+        clearStartTimeout();
 
         const { interim, committed } = collectSpeechResultText(event);
+        const transcript = committed || interim;
+        updateDebug({
+          lastOnResultAt: Date.now(),
+          lastTranscript: transcript,
+          recognitionActive: true,
+          lastCallbackIgnoredAsStale: false,
+        });
 
         if (interim) {
           if (!firstInterimAtRef.current) {
@@ -215,6 +333,13 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
 
         const code = event.error || "unknown";
         debugSpeech("recognition onerror", { sessionId, code });
+        clearStartTimeout();
+        updateDebug({
+          lastErrorName: code,
+          lastErrorMessage: getSpeechErrorMessage(code),
+          recognitionActive: recognitionRef.current === recognition,
+          lastCallbackIgnoredAsStale: false,
+        });
 
         if (code === "aborted") {
           if (userCanceledRef.current) {
@@ -247,7 +372,15 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
           return;
         }
 
+        clearStartTimeout();
         recognitionRef.current = null;
+        activeRecognitionInstanceIdRef.current = null;
+        updateDebug({
+          lastOnEndAt: Date.now(),
+          recognitionInstanceId: null,
+          recognitionActive: false,
+          lastCallbackIgnoredAsStale: false,
+        });
         const now = Date.now();
         if (!restartWindowStartRef.current || now - restartWindowStartRef.current > RESTART_WINDOW_MS) {
           restartWindowStartRef.current = now;
@@ -309,10 +442,41 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
 
       try {
         recognition.start();
+        if (options.startTimeoutMs && reason === "user-start") {
+          startTimeoutRef.current = window.setTimeout(() => {
+            startTimeoutRef.current = null;
+            if (!isCurrentSession(sessionId, recognition)) return;
+
+            const timeoutState = getSpeechStartTimeoutState();
+            shouldRestartRef.current = false;
+            userStoppedRef.current = false;
+            userCanceledRef.current = true;
+            recognitionRef.current = null;
+            activeRecognitionInstanceIdRef.current = null;
+            activeSessionIdRef.current = getDisposedRecognitionSessionId(activeSessionIdRef.current);
+            detachRecognitionHandlers(recognition);
+            try {
+              recognition.abort();
+            } catch {}
+            setPartialText("");
+            setError(timeoutState.error);
+            setSpeechStatus(timeoutState.status);
+            updateDebug({
+              listenSessionId: activeSessionIdRef.current,
+              recognitionInstanceId: null,
+              lastStartResult: "timeout",
+              lastErrorName: "start-timeout",
+              lastErrorMessage: timeoutState.error,
+              recognitionActive: false,
+              lastCallbackIgnoredAsStale: false,
+            });
+          }, options.startTimeoutMs);
+        }
       } catch (startError) {
         if (!isCurrentSession(sessionId, recognition)) return;
         shouldRestartRef.current = false;
         recognitionRef.current = null;
+        activeRecognitionInstanceIdRef.current = null;
         activeSessionIdRef.current = getDisposedRecognitionSessionId(activeSessionIdRef.current);
         detachRecognitionHandlers(recognition);
         try {
@@ -323,13 +487,33 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
         fatalErrorRef.current = failureState.fatal;
         setError(failureState.error);
         setSpeechStatus(failureState.status);
+        updateDebug({
+          listenSessionId: activeSessionIdRef.current,
+          recognitionInstanceId: null,
+          lastStartResult: "failed",
+          lastErrorName: errorName,
+          lastErrorMessage: failureState.error,
+          recognitionActive: false,
+          lastCallbackIgnoredAsStale: false,
+        });
         debugSpeech("recognition start failed", {
           sessionId,
           errorName,
         });
       }
     },
-    [appendFinalText, clearRestartTimer, disposeRecognition, isCurrentSession, isSupported, language, setSpeechStatus]
+    [
+      appendFinalText,
+      clearRestartTimer,
+      clearStartTimeout,
+      disposeRecognition,
+      isCurrentSession,
+      isSupported,
+      language,
+      options.startTimeoutMs,
+      setSpeechStatus,
+      updateDebug,
+    ]
   );
 
   useEffect(() => {
@@ -340,7 +524,7 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
     shouldRestartRef.current = false;
     userStoppedRef.current = false;
     userCanceledRef.current = true;
-    disposeRecognition({ advanceSession: true });
+    disposeRecognition({ advanceSession: true, clearDebugError: true });
     setPartialText("");
     clearFinalText();
     setError(null);
@@ -372,7 +556,7 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
     shouldRestartRef.current = false;
     userStoppedRef.current = false;
     userCanceledRef.current = true;
-    disposeRecognition({ advanceSession: true });
+    disposeRecognition({ advanceSession: true, clearDebugError: true });
     setPartialText("");
     clearFinalText();
     setError(null);
@@ -417,5 +601,6 @@ export function useBrowserSpeechProvider(language: LanguageCode): SpeechInputPro
     consumeFinalText,
     clearFinalText,
     isSupported,
+    debug,
   };
 }

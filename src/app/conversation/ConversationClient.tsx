@@ -69,7 +69,15 @@ function ConversationSkeleton() {
   );
 }
 
-export function ConversationClient({ scenarioId, initialMode }: { scenarioId: string; initialMode?: WorkAction }) {
+export function ConversationClient({
+  scenarioId,
+  initialMode,
+  debugSpeech = false,
+}: {
+  scenarioId: string;
+  initialMode?: WorkAction;
+  debugSpeech?: boolean;
+}) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -87,10 +95,18 @@ export function ConversationClient({ scenarioId, initialMode }: { scenarioId: st
     return <ConversationSkeleton />;
   }
 
-  return <MountedConversationClient scenarioId={scenarioId} initialMode={initialMode} />;
+  return <MountedConversationClient scenarioId={scenarioId} initialMode={initialMode} debugSpeech={debugSpeech} />;
 }
 
-function MountedConversationClient({ scenarioId, initialMode }: { scenarioId: string; initialMode?: WorkAction }) {
+function MountedConversationClient({
+  scenarioId,
+  initialMode,
+  debugSpeech,
+}: {
+  scenarioId: string;
+  initialMode?: WorkAction;
+  debugSpeech: boolean;
+}) {
   const { activeScenarios, hasHydrated: scenariosLoaded, markUsed } = useScenarioLibrary();
 
   if (!scenariosLoaded) {
@@ -108,6 +124,7 @@ function MountedConversationClient({ scenarioId, initialMode }: { scenarioId: st
       key={scenarioId}
       scenarioId={scenarioId}
       initialMode={initialMode}
+      debugSpeech={debugSpeech}
       activeScenarios={activeScenarios}
       markUsed={markUsed}
     />
@@ -117,11 +134,13 @@ function MountedConversationClient({ scenarioId, initialMode }: { scenarioId: st
 function LoadedConversationClient({
   scenarioId,
   initialMode,
+  debugSpeech,
   activeScenarios,
   markUsed,
 }: {
   scenarioId: string;
   initialMode?: WorkAction;
+  debugSpeech: boolean;
   activeScenarios: ReturnType<typeof useScenarioLibrary>["activeScenarios"];
   markUsed: ReturnType<typeof useScenarioLibrary>["markUsed"];
 }) {
@@ -381,6 +400,7 @@ function LoadedConversationClient({
                 onShow={handleShowToOther}
                 onCommitDraft={handleCommitDraft}
                 tts={tts}
+                debugSpeech={debugSpeech}
               />
             ) : (
               <SpeakPanel

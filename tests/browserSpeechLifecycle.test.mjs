@@ -28,11 +28,14 @@ const {
   collectSpeechResultText,
   consumeFinalTextBuffer,
   getDisposedRecognitionSessionId,
+  getNextListenSessionKey,
   getSpeechStartFailureState,
+  getSpeechStartTimeoutState,
   isSpeechStartBusy,
   shouldAcceptRecognitionCallback,
   shouldAcceptRecognitionEvent,
   shouldAutoRestartRecognition,
+  shouldShowSpeechDebugPanel,
 } = lifecycleModule.exports;
 
 test("browser unexpected onend auto-restarts while the user session is active", () => {
@@ -189,6 +192,18 @@ test("reset and dispose advance the session so the next start uses a fresh recog
   );
 });
 
+test("listen reset increments the listen session key for a fresh remount", () => {
+  assert.equal(getNextListenSessionKey(0), 1);
+  assert.equal(getNextListenSessionKey(4), 5);
+});
+
+test("listen subtree remount state stays idle until a user start action", () => {
+  const nextSessionKey = getNextListenSessionKey(2);
+
+  assert.equal(nextSessionKey, 3);
+  assert.equal(isSpeechStartBusy("idle"), false);
+});
+
 test("multiple final results in one onresult are collected in order", () => {
   const event = {
     resultIndex: 0,
@@ -261,4 +276,21 @@ test("mobile InvalidStateError start failures are retryable", () => {
 
 test("listen reset leaves speech lifecycle in a startable idle state", () => {
   assert.equal(isSpeechStartBusy("idle"), false);
+});
+
+test("speech debug panel appears only when debugSpeech=1 is present", () => {
+  assert.equal(shouldShowSpeechDebugPanel("?scenario=free-talk&debugSpeech=1"), true);
+  assert.equal(shouldShowSpeechDebugPanel("debugSpeech=1"), true);
+  assert.equal(shouldShowSpeechDebugPanel("?scenario=free-talk"), false);
+  assert.equal(shouldShowSpeechDebugPanel("?debugSpeech=0"), false);
+});
+
+test("start timeout returns to retryable idle instead of staying busy", () => {
+  const timeoutState = getSpeechStartTimeoutState();
+
+  assert.deepEqual(timeoutState, {
+    status: "idle",
+    error: "没有开始录音，请再点一次开始说话",
+  });
+  assert.equal(isSpeechStartBusy(timeoutState.status), false);
 });

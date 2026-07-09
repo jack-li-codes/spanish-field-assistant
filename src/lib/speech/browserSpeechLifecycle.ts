@@ -53,7 +53,7 @@ export function isFatalSpeechError(code: string) {
 export function getSpeechStartFailureState(errorName: string) {
   return {
     fatal: errorName !== "InvalidStateError",
-    status: "error" as SpeechStatus,
+    status: (errorName === "InvalidStateError" ? "idle" : "error") as SpeechStatus,
     error:
       errorName === "InvalidStateError"
         ? "语音识别没有启动，请再点一次开始说话。"
@@ -63,6 +63,18 @@ export function getSpeechStartFailureState(errorName: string) {
 
 export function shouldAcceptRecognitionEvent(activeSessionId: number, eventSessionId: number) {
   return activeSessionId === eventSessionId;
+}
+
+export function shouldAcceptRecognitionCallback(input: {
+  activeSessionId: number;
+  eventSessionId: number;
+  recognitionMatches: boolean;
+}) {
+  return shouldAcceptRecognitionEvent(input.activeSessionId, input.eventSessionId) && input.recognitionMatches;
+}
+
+export function getDisposedRecognitionSessionId(currentSessionId: number) {
+  return currentSessionId + 1;
 }
 
 export function shouldAutoRestartRecognition(input: RestartDecisionInput): RestartDecision {

@@ -27,8 +27,10 @@ const {
   appendFinalTextBuffer,
   collectSpeechResultText,
   consumeFinalTextBuffer,
+  getDisposedRecognitionSessionId,
   getSpeechStartFailureState,
   isSpeechStartBusy,
+  shouldAcceptRecognitionCallback,
   shouldAcceptRecognitionEvent,
   shouldAutoRestartRecognition,
 } = lifecycleModule.exports;
@@ -78,6 +80,30 @@ test("user stop and cancel do not auto-restart", () => {
 
 test("old recognition sessions cannot update the active session", () => {
   assert.equal(shouldAcceptRecognitionEvent(4, 3), false);
+  assert.equal(
+    shouldAcceptRecognitionCallback({
+      activeSessionId: 4,
+      eventSessionId: 4,
+      recognitionMatches: false,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAcceptRecognitionCallback({
+      activeSessionId: 4,
+      eventSessionId: 3,
+      recognitionMatches: true,
+    }),
+    false
+  );
+  assert.equal(
+    shouldAcceptRecognitionCallback({
+      activeSessionId: 4,
+      eventSessionId: 4,
+      recognitionMatches: true,
+    }),
+    true
+  );
   assert.equal(
     shouldAutoRestartRecognition({
       isCurrentSession: false,
@@ -146,6 +172,23 @@ test("cleared drafts reject late events from an older session", () => {
   assert.equal(shouldAcceptRecognitionEvent(activeAfterClear, lateEventSession), false);
 });
 
+test("reset and dispose advance the session so the next start uses a fresh recognition", () => {
+  const firstSession = 11;
+  const disposedSession = getDisposedRecognitionSessionId(firstSession);
+  const nextStartSession = getDisposedRecognitionSessionId(disposedSession);
+
+  assert.equal(disposedSession, 12);
+  assert.equal(nextStartSession, 13);
+  assert.equal(
+    shouldAcceptRecognitionCallback({
+      activeSessionId: disposedSession,
+      eventSessionId: firstSession,
+      recognitionMatches: false,
+    }),
+    false
+  );
+});
+
 test("multiple final results in one onresult are collected in order", () => {
   const event = {
     resultIndex: 0,
@@ -210,7 +253,7 @@ test("final text received after stop remains buffered for consumption", () => {
 test("mobile InvalidStateError start failures are retryable", () => {
   assert.deepEqual(getSpeechStartFailureState("InvalidStateError"), {
     fatal: false,
-    status: "error",
+    status: "idle",
     error: "语音识别没有启动，请再点一次开始说话。",
   });
   assert.equal(isSpeechStartBusy(getSpeechStartFailureState("InvalidStateError").status), false);

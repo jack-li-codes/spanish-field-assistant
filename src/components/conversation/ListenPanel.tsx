@@ -195,6 +195,9 @@ export function ListenPanel(props: {
       </div>
 
       {speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
+      {speech.status === "idle" && speech.error ? (
+        <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[14px] leading-6 text-amber-900">{speech.error}</p>
+      ) : null}
       {speech.partialText ? (
         <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
           {speech.partialText}

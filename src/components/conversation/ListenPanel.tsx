@@ -325,6 +325,11 @@ function ListenPanelRound(
       </div>
 
       {!useMobileSpeechFallback && speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
+      {useMobileSpeechFallback && mobileSpeech.status === "recording" ? (
+        <div className="text-[13px] leading-5 text-stone-500">
+          <span className="font-medium text-stone-700">正在录音，点停止后显示文字</span>
+        </div>
+      ) : null}
       {useMobileSpeechFallback && mobileSpeech.status === "transcribing" ? (
         <div className="text-[13px] leading-5 text-stone-500">
           <span className="font-medium text-stone-700">正在转写…</span>

@@ -131,6 +131,19 @@ test("debugSpeech only controls debug rendering, not mobile transcript textarea 
   assert.equal(withoutDebug.debug.transcriptionTextWasWrittenToTextarea, true);
 });
 
+test("mobile transcription success exposes normal transcript fallback text when debugSpeech is false", () => {
+  const fallbackText = lifecycle.getMobileTranscriptFallbackText("  ¿Cuánto cuesta esto?  ");
+  const update = lifecycle.getMobileTranscriptTextareaUpdate({
+    currentDraft: "",
+    transcript: fallbackText,
+    now: 6000,
+    debugSpeechEnabled: false,
+  });
+
+  assert.equal(fallbackText, "¿Cuánto cuesta esto?");
+  assert.equal(update.debug.lastMobileTranscriptionText, "¿Cuánto cuesta esto?");
+});
+
 test("mobile transcription success still triggers the existing interpret flow", () => {
   const next = lifecycle.getMobileTranscriptTextareaUpdate({
     currentDraft: "old text",

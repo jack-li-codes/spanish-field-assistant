@@ -9,7 +9,10 @@ import {
   getNextListenSessionKey,
   isSpeechStartBusy,
 } from "@/lib/speech/browserSpeechLifecycle";
-import { getMobileTranscriptTextareaUpdate } from "@/lib/speech/mediaRecorderTranscriptionLifecycle";
+import {
+  getMobileTranscriptFallbackText,
+  getMobileTranscriptTextareaUpdate,
+} from "@/lib/speech/mediaRecorderTranscriptionLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
 import {
   useMediaRecorderTranscriptionProvider,
@@ -125,6 +128,9 @@ function ListenPanelRound(
     onDraftChange("");
     setTextareaDebug((current) => ({
       ...current,
+      lastMobileTranscriptionText: "",
+      transcriptionTextWasWrittenToTextarea: false,
+      textareaSetterCalledAt: null,
       lastTextareaClearAt: Date.now(),
     }));
     setResult(null);
@@ -186,9 +192,10 @@ function ListenPanelRound(
     if (!useMobileSpeechFallback || !mobileSpeech.transcript) return;
     const committedText = mobileSpeech.consumeTranscript();
     if (!committedText) return;
+    const fallbackText = getMobileTranscriptFallbackText(committedText);
     const next = getMobileTranscriptTextareaUpdate({
       currentDraft: draftRef.current,
-      transcript: committedText,
+      transcript: fallbackText,
       now: Date.now(),
       debugSpeechEnabled: props.debugSpeechEnabled,
     });
@@ -342,6 +349,12 @@ function ListenPanelRound(
         <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
           {speech.partialText}
         </p>
+      ) : null}
+      {useMobileSpeechFallback && textareaDebug.lastMobileTranscriptionText ? (
+        <div className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-950">
+          <p className="text-[12px] font-semibold text-blue-800">听到：</p>
+          <p>{textareaDebug.lastMobileTranscriptionText}</p>
+        </div>
       ) : null}
 
       <TranscriptEditor

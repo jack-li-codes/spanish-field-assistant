@@ -56,3 +56,7 @@ export function getMobileTranscriptTextareaUpdate(params: {
     },
   };
 }
+
+export function getMobileTranscriptFallbackText(transcript: string) {
+  return transcript.trim();
+}

@@ -21,3 +21,21 @@ export function getMediaRecorderFailureState(code: TranscriptionErrorCode | "CLI
         : getTranscriptionUserMessage(code || "UNKNOWN_TRANSCRIPTION_ERROR"),
   };
 }
+
+export function getVisibleListenDraftFromMobileTranscript(params: {
+  currentDraft: string;
+  transcript: string;
+}) {
+  const transcript = params.transcript.trim();
+  if (!transcript) {
+    return {
+      nextDraft: params.currentDraft,
+      shouldInterpret: false,
+    };
+  }
+
+  return {
+    nextDraft: transcript,
+    shouldInterpret: true,
+  };
+}

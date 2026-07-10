@@ -9,6 +9,7 @@ import {
   getNextListenSessionKey,
   isSpeechStartBusy,
 } from "@/lib/speech/browserSpeechLifecycle";
+import { getVisibleListenDraftFromMobileTranscript } from "@/lib/speech/mediaRecorderTranscriptionLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
 import {
   useMediaRecorderTranscriptionProvider,
@@ -150,10 +151,15 @@ function ListenPanelRound(
     if (!useMobileSpeechFallback || !mobileSpeech.transcript) return;
     const committedText = mobileSpeech.consumeTranscript();
     if (!committedText) return;
-    const nextText = appendCommittedTranscript("", committedText);
-    draftRef.current = nextText;
-    onDraftChange(nextText);
-    void runInterpret("normal", nextText);
+    const next = getVisibleListenDraftFromMobileTranscript({
+      currentDraft: draftRef.current,
+      transcript: committedText,
+    });
+    draftRef.current = next.nextDraft;
+    onDraftChange(next.nextDraft);
+    if (next.shouldInterpret) {
+      void runInterpret("normal", next.nextDraft);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mobileSpeech.transcript, useMobileSpeechFallback]);
 

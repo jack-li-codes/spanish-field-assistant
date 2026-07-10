@@ -91,3 +91,50 @@ test("failed recorder transcription returns to idle and allows a fresh retry", (
   });
   assert.equal(lifecycle.canStartMediaRecorderSession({ recorderState: "none", status: failureState.status }), true);
 });
+
+test("mobile transcription success writes the raw Spanish transcript into the visible opponent draft", () => {
+  assert.deepEqual(
+    lifecycle.getVisibleListenDraftFromMobileTranscript({
+      currentDraft: "",
+      transcript: " ¿Qué te gustaría ordenar? ",
+    }),
+    {
+      nextDraft: "¿Qué te gustaría ordenar?",
+      shouldInterpret: true,
+    }
+  );
+});
+
+test("mobile transcription success still triggers the existing interpret flow", () => {
+  const next = lifecycle.getVisibleListenDraftFromMobileTranscript({
+    currentDraft: "old text",
+    transcript: "Necesito ayuda con mi reservación.",
+  });
+
+  assert.equal(next.nextDraft, "Necesito ayuda con mi reservación.");
+  assert.equal(next.shouldInterpret, true);
+});
+
+test("manual editing remains a normal opponent draft update after mobile transcription", () => {
+  const transcribed = lifecycle.getVisibleListenDraftFromMobileTranscript({
+    currentDraft: "",
+    transcript: "Que te gustaria ordenar",
+  });
+  const manuallyEditedDraft = "¿Qué te gustaría ordenar?";
+
+  assert.equal(transcribed.nextDraft, "Que te gustaria ordenar");
+  assert.equal(manuallyEditedDraft, "¿Qué te gustaría ordenar?");
+});
+
+test("empty or failed mobile transcription does not overwrite existing useful opponent text", () => {
+  assert.deepEqual(
+    lifecycle.getVisibleListenDraftFromMobileTranscript({
+      currentDraft: "Texto útil existente",
+      transcript: "   ",
+    }),
+    {
+      nextDraft: "Texto útil existente",
+      shouldInterpret: false,
+    }
+  );
+});

@@ -94,31 +94,40 @@ test("failed recorder transcription returns to idle and allows a fresh retry", (
 
 test("mobile transcription success writes the raw Spanish transcript into the visible opponent draft", () => {
   assert.deepEqual(
-    lifecycle.getVisibleListenDraftFromMobileTranscript({
+    lifecycle.getMobileTranscriptTextareaUpdate({
       currentDraft: "",
       transcript: " ¿Qué te gustaría ordenar? ",
+      now: 1234,
     }),
     {
       nextDraft: "¿Qué te gustaría ordenar?",
       shouldInterpret: true,
+      debug: {
+        lastMobileTranscriptionText: "¿Qué te gustaría ordenar?",
+        transcriptionTextWasWrittenToTextarea: true,
+        textareaSetterCalledAt: 1234,
+      },
     }
   );
 });
 
 test("mobile transcription success still triggers the existing interpret flow", () => {
-  const next = lifecycle.getVisibleListenDraftFromMobileTranscript({
+  const next = lifecycle.getMobileTranscriptTextareaUpdate({
     currentDraft: "old text",
     transcript: "Necesito ayuda con mi reservación.",
+    now: 2000,
   });
 
   assert.equal(next.nextDraft, "Necesito ayuda con mi reservación.");
   assert.equal(next.shouldInterpret, true);
+  assert.equal(next.debug.textareaSetterCalledAt, 2000);
 });
 
 test("manual editing remains a normal opponent draft update after mobile transcription", () => {
-  const transcribed = lifecycle.getVisibleListenDraftFromMobileTranscript({
+  const transcribed = lifecycle.getMobileTranscriptTextareaUpdate({
     currentDraft: "",
     transcript: "Que te gustaria ordenar",
+    now: 3000,
   });
   const manuallyEditedDraft = "¿Qué te gustaría ordenar?";
 
@@ -128,13 +137,19 @@ test("manual editing remains a normal opponent draft update after mobile transcr
 
 test("empty or failed mobile transcription does not overwrite existing useful opponent text", () => {
   assert.deepEqual(
-    lifecycle.getVisibleListenDraftFromMobileTranscript({
+    lifecycle.getMobileTranscriptTextareaUpdate({
       currentDraft: "Texto útil existente",
       transcript: "   ",
+      now: 4000,
     }),
     {
       nextDraft: "Texto útil existente",
       shouldInterpret: false,
+      debug: {
+        lastMobileTranscriptionText: "",
+        transcriptionTextWasWrittenToTextarea: false,
+        textareaSetterCalledAt: null,
+      },
     }
   );
 });

@@ -39,3 +39,19 @@ export function getVisibleListenDraftFromMobileTranscript(params: {
     shouldInterpret: true,
   };
 }
+
+export function getMobileTranscriptTextareaUpdate(params: {
+  currentDraft: string;
+  transcript: string;
+  now: number;
+}) {
+  const next = getVisibleListenDraftFromMobileTranscript(params);
+  return {
+    ...next,
+    debug: {
+      lastMobileTranscriptionText: params.transcript.trim(),
+      transcriptionTextWasWrittenToTextarea: next.shouldInterpret,
+      textareaSetterCalledAt: next.shouldInterpret ? params.now : null,
+    },
+  };
+}

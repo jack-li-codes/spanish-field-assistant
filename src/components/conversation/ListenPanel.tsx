@@ -9,7 +9,7 @@ import {
   getNextListenSessionKey,
   isSpeechStartBusy,
 } from "@/lib/speech/browserSpeechLifecycle";
-import { getVisibleListenDraftFromMobileTranscript } from "@/lib/speech/mediaRecorderTranscriptionLifecycle";
+import { getMobileTranscriptTextareaUpdate } from "@/lib/speech/mediaRecorderTranscriptionLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
 import {
   useMediaRecorderTranscriptionProvider,
@@ -28,6 +28,13 @@ import { ReplyCard } from "@/components/conversation/ReplyCard";
 import { TranscriptEditor } from "@/components/conversation/TranscriptEditor";
 
 const noopSubscribe = () => () => {};
+
+type ListenTextareaDebug = {
+  lastMobileTranscriptionText: string;
+  transcriptionTextWasWrittenToTextarea: boolean;
+  textareaSetterCalledAt: number | null;
+  lastTextareaClearAt: number | null;
+};
 
 function useIsMobileBrowser() {
   return useSyncExternalStore(noopSubscribe, isMobileBrowser, () => false);
@@ -81,11 +88,19 @@ function ListenPanelRound(
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
   const [isInterpreting, setIsInterpreting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [visibleDraft, setVisibleDraft] = useState(props.draft);
+  const [textareaDebug, setTextareaDebug] = useState<ListenTextareaDebug>({
+    lastMobileTranscriptionText: "",
+    transcriptionTextWasWrittenToTextarea: false,
+    textareaSetterCalledAt: null,
+    lastTextareaClearAt: null,
+  });
   const draftRef = useRef(props.draft);
   const propOnDraftChange = props.onDraftChange;
   const onDraftChange = useCallback(
     (value: string) => {
       draftRef.current = value;
+      setVisibleDraft(value);
       propOnDraftChange(value);
     },
     [propOnDraftChange]
@@ -105,6 +120,10 @@ function ListenPanelRound(
       onRestartListenSession();
     }
     onDraftChange("");
+    setTextareaDebug((current) => ({
+      ...current,
+      lastTextareaClearAt: Date.now(),
+    }));
     setResult(null);
     setCurrentTurnId(null);
     setError(null);
@@ -129,7 +148,17 @@ function ListenPanelRound(
   }, [mobileSpeech, speech, useMobileSpeechFallback]);
 
   useEffect(() => {
+    if (props.draft === "" && draftRef.current) {
+      setTextareaDebug((current) => ({
+        ...current,
+        lastTextareaClearAt: Date.now(),
+      }));
+    }
     draftRef.current = props.draft;
+    const syncTimer = window.setTimeout(() => {
+      setVisibleDraft(props.draft);
+    }, 0);
+    return () => window.clearTimeout(syncTimer);
   }, [props.draft]);
 
   useEffect(() => {
@@ -151,10 +180,15 @@ function ListenPanelRound(
     if (!useMobileSpeechFallback || !mobileSpeech.transcript) return;
     const committedText = mobileSpeech.consumeTranscript();
     if (!committedText) return;
-    const next = getVisibleListenDraftFromMobileTranscript({
+    const next = getMobileTranscriptTextareaUpdate({
       currentDraft: draftRef.current,
       transcript: committedText,
+      now: Date.now(),
     });
+    setTextareaDebug((current) => ({
+      ...current,
+      ...next.debug,
+    }));
     draftRef.current = next.nextDraft;
     onDraftChange(next.nextDraft);
     if (next.shouldInterpret) {
@@ -164,7 +198,7 @@ function ListenPanelRound(
   }, [mobileSpeech.transcript, useMobileSpeechFallback]);
 
   async function runInterpret(variant: "normal" | "shorter" = "normal", overrideText?: string) {
-    const spanishText = (overrideText || props.draft).trim();
+    const spanishText = (overrideText || draftRef.current).trim();
     if (!spanishText || isInterpreting) return;
 
     setError(null);
@@ -292,6 +326,8 @@ function ListenPanelRound(
         <ListenSpeechDebugPanel
           mobileSpeech={useMobileSpeechFallback ? mobileSpeech : undefined}
           speech={speech}
+          textareaDebug={textareaDebug}
+          textareaValue={visibleDraft}
           listenSessionKey={props.listenSessionKey}
         />
       ) : null}
@@ -303,13 +339,13 @@ function ListenPanelRound(
 
       <TranscriptEditor
         label="对方"
-        value={props.draft}
+        value={visibleDraft}
         placeholder="听不清时也可以直接输入对方说的西班牙语。"
         onChange={onDraftChange}
         hideLabel
       />
 
-      {props.draft.trim() ? (
+      {visibleDraft.trim() ? (
         <button
           type="button"
           disabled={isInterpreting}
@@ -360,6 +396,8 @@ function formatDebugTime(value: number | null) {
 function ListenSpeechDebugPanel(props: {
   speech: SpeechInputProvider;
   listenSessionKey: number;
+  textareaDebug: ListenTextareaDebug;
+  textareaValue: string;
   mobileSpeech?: MediaRecorderTranscriptionProvider;
 }) {
   const debug = props.speech.debug;
@@ -392,7 +430,12 @@ function ListenSpeechDebugPanel(props: {
       ["upload finished", formatDebugTime(mobileDebug.uploadFinishedAt)],
       ["transcription HTTP", mobileDebug.transcriptionHttpStatus === null ? "-" : String(mobileDebug.transcriptionHttpStatus)],
       ["transcription code", mobileDebug.transcriptionErrorCode || "-"],
-      ["transcription message", mobileDebug.transcriptionErrorMessage || "-"]
+      ["transcription message", mobileDebug.transcriptionErrorMessage || "-"],
+      ["last mobile transcription text", props.textareaDebug.lastMobileTranscriptionText || "-"],
+      ["current textarea value", props.textareaValue || "-"],
+      ["text written to textarea", String(props.textareaDebug.transcriptionTextWasWrittenToTextarea)],
+      ["textarea setter called", formatDebugTime(props.textareaDebug.textareaSetterCalledAt)],
+      ["last textarea clear", formatDebugTime(props.textareaDebug.lastTextareaClearAt)]
     );
   }
 

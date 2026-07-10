@@ -28,6 +28,7 @@ import { ReplyCard } from "@/components/conversation/ReplyCard";
 import { TranscriptEditor } from "@/components/conversation/TranscriptEditor";
 
 const noopSubscribe = () => () => {};
+const APP_DEBUG_VERSION = "mobile-transcript-visible-2026-07-09-2";
 
 type ListenTextareaDebug = {
   lastMobileTranscriptionText: string;
@@ -96,9 +97,11 @@ function ListenPanelRound(
     lastTextareaClearAt: null,
   });
   const draftRef = useRef(props.draft);
+  const lastLocalDraftWriteAtRef = useRef(0);
   const propOnDraftChange = props.onDraftChange;
   const onDraftChange = useCallback(
     (value: string) => {
+      lastLocalDraftWriteAtRef.current = Date.now();
       draftRef.current = value;
       setVisibleDraft(value);
       propOnDraftChange(value);
@@ -154,9 +157,12 @@ function ListenPanelRound(
         lastTextareaClearAt: Date.now(),
       }));
     }
-    draftRef.current = props.draft;
+    const syncScheduledAt = Date.now();
+    const syncDraft = props.draft;
     const syncTimer = window.setTimeout(() => {
-      setVisibleDraft(props.draft);
+      if (lastLocalDraftWriteAtRef.current > syncScheduledAt && draftRef.current !== syncDraft) return;
+      draftRef.current = syncDraft;
+      setVisibleDraft(syncDraft);
     }, 0);
     return () => window.clearTimeout(syncTimer);
   }, [props.draft]);
@@ -184,6 +190,7 @@ function ListenPanelRound(
       currentDraft: draftRef.current,
       transcript: committedText,
       now: Date.now(),
+      debugSpeechEnabled: props.debugSpeechEnabled,
     });
     setTextareaDebug((current) => ({
       ...current,
@@ -402,6 +409,7 @@ function ListenSpeechDebugPanel(props: {
 }) {
   const debug = props.speech.debug;
   const rows: Array<[string, string]> = [
+    ["app debug version", APP_DEBUG_VERSION],
     ["speech supported", String(props.speech.isSupported)],
     ["status", props.speech.status],
     ["listen session id", `${props.listenSessionKey} / ${debug.listenSessionId}`],

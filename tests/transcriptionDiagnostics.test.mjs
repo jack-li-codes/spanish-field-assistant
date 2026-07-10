@@ -98,6 +98,7 @@ test("mobile transcription success writes the raw Spanish transcript into the vi
       currentDraft: "",
       transcript: " ¿Qué te gustaría ordenar? ",
       now: 1234,
+      debugSpeechEnabled: false,
     }),
     {
       nextDraft: "¿Qué te gustaría ordenar?",
@@ -109,6 +110,25 @@ test("mobile transcription success writes the raw Spanish transcript into the vi
       },
     }
   );
+});
+
+test("debugSpeech only controls debug rendering, not mobile transcript textarea updates", () => {
+  const withoutDebug = lifecycle.getMobileTranscriptTextareaUpdate({
+    currentDraft: "",
+    transcript: "Quiero pagar con tarjeta.",
+    now: 5000,
+    debugSpeechEnabled: false,
+  });
+  const withDebug = lifecycle.getMobileTranscriptTextareaUpdate({
+    currentDraft: "",
+    transcript: "Quiero pagar con tarjeta.",
+    now: 5000,
+    debugSpeechEnabled: true,
+  });
+
+  assert.deepEqual(withoutDebug, withDebug);
+  assert.equal(withoutDebug.nextDraft, "Quiero pagar con tarjeta.");
+  assert.equal(withoutDebug.debug.transcriptionTextWasWrittenToTextarea, true);
 });
 
 test("mobile transcription success still triggers the existing interpret flow", () => {

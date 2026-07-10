@@ -44,6 +44,7 @@ export function getMobileTranscriptTextareaUpdate(params: {
   currentDraft: string;
   transcript: string;
   now: number;
+  debugSpeechEnabled?: boolean;
 }) {
   const next = getVisibleListenDraftFromMobileTranscript(params);
   return {

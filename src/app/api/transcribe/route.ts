@@ -1,9 +1,7 @@
 import { NextResponse } from "next/server";
+import { createTranscriptionErrorPayload, isSupportedAudioUpload } from "@/lib/speech/transcriptionDiagnostics";
 
 export const runtime = "nodejs";
-
-const TRANSCRIPTION_UNAVAILABLE = "语音转写暂时不可用，请手动输入。";
-const EMPTY_AUDIO_MESSAGE = "没有录到声音，请再试一次，也可以手动输入。";
 
 function getOpenAILanguage(language: string) {
   if (language.startsWith("es")) return "es";
@@ -16,15 +14,23 @@ export async function POST(req: Request) {
   try {
     const apiKey = process.env.OPENAI_API_KEY;
     if (!apiKey) {
-      return NextResponse.json({ error: TRANSCRIPTION_UNAVAILABLE }, { status: 503 });
+      return NextResponse.json(createTranscriptionErrorPayload("MISSING_OPENAI_API_KEY"), { status: 503 });
     }
 
     const body = await req.formData();
     const audio = body.get("audio");
     const language = String(body.get("language") || "es-MX");
 
-    if (!(audio instanceof File) || audio.size === 0) {
-      return NextResponse.json({ error: EMPTY_AUDIO_MESSAGE }, { status: 400 });
+    if (!(audio instanceof File)) {
+      return NextResponse.json(createTranscriptionErrorPayload("NO_AUDIO_FILE"), { status: 400 });
+    }
+
+    if (audio.size === 0) {
+      return NextResponse.json(createTranscriptionErrorPayload("EMPTY_AUDIO"), { status: 400 });
+    }
+
+    if (!isSupportedAudioUpload({ type: audio.type, name: audio.name })) {
+      return NextResponse.json(createTranscriptionErrorPayload("UNSUPPORTED_AUDIO_FORMAT"), { status: 415 });
     }
 
     const upstreamBody = new FormData();
@@ -43,12 +49,12 @@ export async function POST(req: Request) {
     });
 
     if (!response.ok) {
-      return NextResponse.json({ error: TRANSCRIPTION_UNAVAILABLE }, { status: 502 });
+      return NextResponse.json(createTranscriptionErrorPayload("OPENAI_TRANSCRIPTION_FAILED"), { status: 502 });
     }
 
     const data = (await response.json()) as { text?: string };
     return NextResponse.json({ text: String(data.text || "").trim() });
   } catch {
-    return NextResponse.json({ error: TRANSCRIPTION_UNAVAILABLE }, { status: 500 });
+    return NextResponse.json(createTranscriptionErrorPayload("UNKNOWN_TRANSCRIPTION_ERROR"), { status: 500 });
   }
 }

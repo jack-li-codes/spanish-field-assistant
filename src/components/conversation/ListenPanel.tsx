@@ -10,7 +10,10 @@ import {
   isSpeechStartBusy,
 } from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
-import { useMediaRecorderTranscriptionProvider } from "@/lib/speech/mediaRecorderTranscriptionProvider";
+import {
+  useMediaRecorderTranscriptionProvider,
+  type MediaRecorderTranscriptionProvider,
+} from "@/lib/speech/mediaRecorderTranscriptionProvider";
 import type { SpeechInputProvider } from "@/lib/speech/types";
 import { isMobileBrowser } from "@/lib/platform/mobile";
 import type { ConversationMessage, ConversationTurn, InterpretSpanishResult } from "@/lib/types/conversation";
@@ -279,7 +282,13 @@ function ListenPanelRound(
       {useMobileSpeechFallback && mobileSpeech.error ? (
         <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[14px] leading-6 text-amber-900">{mobileSpeech.error}</p>
       ) : null}
-      {props.debugSpeechEnabled ? <ListenSpeechDebugPanel speech={speech} listenSessionKey={props.listenSessionKey} /> : null}
+      {props.debugSpeechEnabled ? (
+        <ListenSpeechDebugPanel
+          mobileSpeech={useMobileSpeechFallback ? mobileSpeech : undefined}
+          speech={speech}
+          listenSessionKey={props.listenSessionKey}
+        />
+      ) : null}
       {!useMobileSpeechFallback && speech.partialText ? (
         <p className="rounded-[14px] bg-blue-50 px-3 py-2 text-[14px] leading-6 text-blue-900">
           {speech.partialText}
@@ -342,9 +351,13 @@ function formatDebugTime(value: number | null) {
   return new Date(value).toLocaleTimeString();
 }
 
-function ListenSpeechDebugPanel(props: { speech: SpeechInputProvider; listenSessionKey: number }) {
+function ListenSpeechDebugPanel(props: {
+  speech: SpeechInputProvider;
+  listenSessionKey: number;
+  mobileSpeech?: MediaRecorderTranscriptionProvider;
+}) {
   const debug = props.speech.debug;
-  const rows = [
+  const rows: Array<[string, string]> = [
     ["speech supported", String(props.speech.isSupported)],
     ["status", props.speech.status],
     ["listen session id", `${props.listenSessionKey} / ${debug.listenSessionId}`],
@@ -360,6 +373,22 @@ function ListenSpeechDebugPanel(props: { speech: SpeechInputProvider; listenSess
     ["recognition active", String(debug.recognitionActive)],
     ["last stale callback ignored", String(debug.lastCallbackIgnoredAsStale)],
   ];
+  if (props.mobileSpeech) {
+    const mobileDebug = props.mobileSpeech.debug;
+    rows.push(
+      ["mobile recorder fallback", "true"],
+      ["recorder status", props.mobileSpeech.status],
+      ["audio blob size", mobileDebug.audioBlobSize === null ? "-" : String(mobileDebug.audioBlobSize)],
+      ["audio mime type", mobileDebug.audioMimeType || "-"],
+      ["recording start", formatDebugTime(mobileDebug.recordingStartTime)],
+      ["recording stop", formatDebugTime(mobileDebug.recordingStopTime)],
+      ["upload started", formatDebugTime(mobileDebug.uploadStartedAt)],
+      ["upload finished", formatDebugTime(mobileDebug.uploadFinishedAt)],
+      ["transcription HTTP", mobileDebug.transcriptionHttpStatus === null ? "-" : String(mobileDebug.transcriptionHttpStatus)],
+      ["transcription code", mobileDebug.transcriptionErrorCode || "-"],
+      ["transcription message", mobileDebug.transcriptionErrorMessage || "-"]
+    );
+  }
 
   return (
     <div className="space-y-1 rounded-[14px] border border-amber-200 bg-amber-50 px-3 py-2 font-mono text-[11px] leading-5 text-amber-950">

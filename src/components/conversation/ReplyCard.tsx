@@ -1,13 +1,21 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Check, Eye, Mic, RotateCcw, Scissors, Square } from "lucide-react";
 import type { ImportantDetail } from "@/lib/types/conversation";
 import type { DraftCommitAction } from "@/lib/conversation/displayModeLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
 import { isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
+import { useMediaRecorderTranscriptionProvider } from "@/lib/speech/mediaRecorderTranscriptionProvider";
 import { applyVoiceDictationText, clearVoiceDictationText } from "@/lib/speech/dictationText";
+import { isMobileBrowser } from "@/lib/platform/mobile";
 import type { TtsProvider } from "@/lib/tts/types";
 import { highlightImportantText } from "@/lib/utils";
 import { AudioPlayerButton } from "@/components/audio/AudioPlayerButton";
+
+const noopSubscribe = () => () => {};
+
+function useIsMobileBrowser() {
+  return useSyncExternalStore(noopSubscribe, isMobileBrowser, () => false);
+}
 
 export function ReplyCard(props: {
   spanish: string;
@@ -25,6 +33,17 @@ export function ReplyCard(props: {
 }) {
   const prepare = props.tts.prepare;
   const editSpeech = useBrowserSpeechProvider("zh-CN");
+  const mobileEditSpeech = useMediaRecorderTranscriptionProvider("zh-CN");
+  const {
+    status: mobileEditSpeechStatus,
+    transcript: mobileEditSpeechTranscript,
+    error: mobileEditSpeechError,
+    startRecording: startMobileEditRecording,
+    stopRecording: stopMobileEditRecording,
+    reset: resetMobileEditSpeech,
+    consumeTranscript: consumeMobileEditTranscript,
+  } = mobileEditSpeech;
+  const useMobileSpeechFallback = useIsMobileBrowser();
   const [editMode, setEditMode] = useState<"zh-CN" | "en-US" | null>(null);
   const [editText, setEditText] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
@@ -35,7 +54,17 @@ export function ReplyCard(props: {
   const [showSource, setShowSource] = useState(false);
   const hasAppliedVoiceTextRef = useRef(false);
   const editSpeechFinalText = editSpeech.finalText;
-  const editSpeechBusy = isSpeechStartBusy(editSpeech.status);
+  const mobileEditSpeechBusy =
+    mobileEditSpeechStatus === "starting" ||
+    mobileEditSpeechStatus === "recording" ||
+    mobileEditSpeechStatus === "transcribing";
+  const editSpeechBusy = useMobileSpeechFallback ? mobileEditSpeechBusy : isSpeechStartBusy(editSpeech.status);
+  const mobileEditButtonState =
+    mobileEditSpeechStatus === "starting" ||
+    mobileEditSpeechStatus === "recording" ||
+    mobileEditSpeechStatus === "transcribing"
+      ? mobileEditSpeechStatus
+      : "idle";
 
   useEffect(() => {
     if (props.spanish) {
@@ -57,9 +86,30 @@ export function ReplyCard(props: {
     hasAppliedVoiceTextRef.current = true;
   }, [editMode, editSpeech, editSpeechFinalText]);
 
+  useEffect(() => {
+    if (!useMobileSpeechFallback || editMode !== "zh-CN" || !mobileEditSpeechTranscript) return;
+    const committedText = consumeMobileEditTranscript();
+    if (!committedText) return;
+    setEditText((currentText) =>
+      applyVoiceDictationText({
+        currentText,
+        committedText,
+        hasAppliedVoiceText: hasAppliedVoiceTextRef.current,
+      })
+    );
+    hasAppliedVoiceTextRef.current = true;
+  }, [consumeMobileEditTranscript, editMode, mobileEditSpeechTranscript, useMobileSpeechFallback]);
+
+  useEffect(() => {
+    return () => {
+      resetMobileEditSpeech();
+    };
+  }, [resetMobileEditSpeech]);
+
   if (!props.spanish) return null;
 
   const openEditor = (language: "zh-CN" | "en-US") => {
+    resetMobileEditSpeech();
     editSpeech.cancel();
     hasAppliedVoiceTextRef.current = false;
     setEditMode(language);
@@ -69,8 +119,36 @@ export function ReplyCard(props: {
 
   const startVoiceEdit = () => {
     hasAppliedVoiceTextRef.current = false;
+    if (useMobileSpeechFallback) {
+      void startMobileEditRecording();
+      return;
+    }
     editSpeech.clearFinalText();
     editSpeech.start();
+  };
+
+  const stopVoiceEdit = () => {
+    if (useMobileSpeechFallback) {
+      stopMobileEditRecording();
+      return;
+    }
+    editSpeech.stop();
+  };
+
+  const clearEditSuggestion = () => {
+    resetMobileEditSpeech();
+    editSpeech.cancel();
+    hasAppliedVoiceTextRef.current = false;
+    setEditText(clearVoiceDictationText());
+  };
+
+  const closeEditor = () => {
+    resetMobileEditSpeech();
+    editSpeech.cancel();
+    hasAppliedVoiceTextRef.current = false;
+    setEditMode(null);
+    setEditText("");
+    setUpdateError(null);
   };
 
   const submitUpdate = async () => {
@@ -79,6 +157,7 @@ export function ReplyCard(props: {
     setUpdateError(null);
     try {
       await props.onUpdateIntent({ language: editMode, text: editText.trim() });
+      resetMobileEditSpeech();
       editSpeech.cancel();
       hasAppliedVoiceTextRef.current = false;
       setEditMode(null);
@@ -256,27 +335,39 @@ export function ReplyCard(props: {
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={isUpdating}
-                onClick={editSpeechBusy ? editSpeech.stop : startVoiceEdit}
+                disabled={isUpdating || mobileEditButtonState === "starting" || mobileEditButtonState === "transcribing"}
+                onClick={editSpeechBusy ? stopVoiceEdit : startVoiceEdit}
                 className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-semibold text-stone-700 shadow-[0_1px_0_rgba(28,25,23,0.08)] disabled:opacity-50"
               >
-                {editSpeechBusy ? <Square size={15} /> : <Mic size={15} />}
-                {editSpeechBusy ? "停止" : "语音修改"}
+                {mobileEditButtonState === "recording" || (!useMobileSpeechFallback && editSpeechBusy) ? (
+                  <Square size={15} />
+                ) : (
+                  <Mic size={15} />
+                )}
+                {useMobileSpeechFallback && mobileEditButtonState === "starting"
+                  ? "正在打开麦克风…"
+                  : useMobileSpeechFallback && mobileEditButtonState === "transcribing"
+                    ? "正在转写…"
+                    : editSpeechBusy
+                      ? "停止"
+                      : "语音修改"}
               </button>
-              {editSpeech.status === "listening" ? (
+              {!useMobileSpeechFallback && editSpeech.status === "listening" ? (
                 <span className="text-[13px] font-medium text-amber-900">正在听…</span>
               ) : null}
-              {editSpeech.error ? (
+              {useMobileSpeechFallback && mobileEditSpeechStatus === "recording" ? (
+                <span className="text-[13px] font-medium text-amber-900">正在录音，点停止后显示文字</span>
+              ) : null}
+              {useMobileSpeechFallback && mobileEditSpeechError ? (
+                <span className="text-[13px] leading-5 text-red-700">{mobileEditSpeechError}</span>
+              ) : null}
+              {!useMobileSpeechFallback && editSpeech.error ? (
                 <span className="text-[13px] leading-5 text-red-700">{editSpeech.error}</span>
               ) : null}
               <button
                 type="button"
                 disabled={isUpdating}
-                onClick={() => {
-                  editSpeech.cancel();
-                  hasAppliedVoiceTextRef.current = false;
-                  setEditText(clearVoiceDictationText());
-                }}
+                onClick={clearEditSuggestion}
                 className="inline-flex min-h-10 items-center rounded-full bg-white px-3 text-[13px] font-semibold text-stone-700 shadow-[0_1px_0_rgba(28,25,23,0.08)] disabled:opacity-50"
               >
                 清空建议
@@ -302,13 +393,7 @@ export function ReplyCard(props: {
             <button
               type="button"
               disabled={isUpdating}
-              onClick={() => {
-                editSpeech.cancel();
-                hasAppliedVoiceTextRef.current = false;
-                setEditMode(null);
-                setEditText("");
-                setUpdateError(null);
-              }}
+              onClick={closeEditor}
               className="min-h-11 rounded-full border border-stone-300 bg-white px-4 text-[14px] font-semibold text-stone-800 disabled:opacity-50"
             >
               取消

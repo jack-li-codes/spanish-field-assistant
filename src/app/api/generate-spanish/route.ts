@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { buildGenerateSpanishMessages } from "@/lib/prompts/generateSpanishPrompt";
+import { mapGenerateSpanishToUserIntent } from "@/lib/ai/generateSpanishResultMapping";
 import { getScenarioById } from "@/lib/scenarios";
 import { requestOpenAIJson } from "@/lib/server/openaiJson";
 import type { GenerateSpanishResult } from "@/lib/types/conversation";
@@ -24,11 +25,21 @@ export async function POST(req: Request) {
       buildGenerateSpanishMessages({ sourceText, scenario, intentLanguage, variant })
     );
 
+    const mappedResult = mapGenerateSpanishToUserIntent({
+      sourceText,
+      result: {
+        spanish: result.spanish || "",
+        chineseBackTranslation: result.chineseBackTranslation || "",
+        englishTranslation: result.englishTranslation || "",
+        importantDetails: Array.isArray(result.importantDetails) ? result.importantDetails : [],
+      },
+    });
+
     return NextResponse.json({
-      spanish: result.spanish || "",
-      chineseBackTranslation: result.chineseBackTranslation || "",
-      englishTranslation: result.englishTranslation || "",
-      importantDetails: Array.isArray(result.importantDetails) ? result.importantDetails : [],
+      spanish: mappedResult.spanish,
+      chineseBackTranslation: mappedResult.chineseBackTranslation,
+      englishTranslation: mappedResult.englishTranslation,
+      importantDetails: mappedResult.importantDetails,
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown error";

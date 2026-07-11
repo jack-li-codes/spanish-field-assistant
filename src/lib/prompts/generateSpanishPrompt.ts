@@ -20,6 +20,9 @@ export function buildGenerateSpanishMessages(params: {
         params.intentLanguage
           ? `The user's ${params.intentLanguage === "zh-CN" ? "Chinese" : "English"} text is the only authoritative intent.`
           : "The confirmed user text is the only authoritative intent.",
+        "Translate what the user wants to say as the user. Never answer the user text as the other person.",
+        "The main spanish field must always be the Spanish expression of the user's own text, not a suggested response from someone else.",
+        "For example, if the user text means 'thank you', spanish must be 'Gracias.', not 'De nada.'. If it means 'you're welcome', spanish must be 'De nada.'.",
         "Do not invent facts. Do not change amounts, dates, phone numbers, names, or document details.",
         "Important facts such as amounts, dates, phone numbers, names, equipment, IDs, and documents must stay consistent unless the user explicitly changes that fact.",
         "Do not add or remove key facts merely to make the sentence sound smoother.",
@@ -45,6 +48,8 @@ export function buildGenerateSpanishMessages(params: {
           ? `Authoritative intent text (${params.intentLanguage}):`
           : "Confirmed user text:",
         params.sourceText,
+        "",
+        "Return the Spanish for the authoritative intent text above. Do not return how another person might respond.",
       ].join("\n"),
     },
   ];

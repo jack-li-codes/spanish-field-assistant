@@ -112,7 +112,12 @@ function ListenPanelRound(
     [propOnDraftChange]
   );
   const speechFinalText = speech.finalText;
-  const mobileSpeechBusy = mobileSpeech.status === "recording" || mobileSpeech.status === "transcribing";
+  const mobileSpeechBusy =
+    mobileSpeech.status === "starting" || mobileSpeech.status === "recording" || mobileSpeech.status === "transcribing";
+  const mobileRecordButtonState =
+    mobileSpeech.status === "starting" || mobileSpeech.status === "recording" || mobileSpeech.status === "transcribing"
+      ? mobileSpeech.status
+      : "idle";
   const speechBusy = useMobileSpeechFallback ? mobileSpeechBusy : isSpeechStartBusy(speech.status);
   const onClearDraftReply = props.onClearDraftReply;
   const onRestartListenSession = props.onRestartListenSession;
@@ -120,7 +125,6 @@ function ListenPanelRound(
   const resetListenRound = useCallback(() => {
     if (useMobileSpeechFallback) {
       mobileSpeech.reset();
-      void mobileSpeech.startRecording();
     } else {
       speech.reset();
       onRestartListenSession();
@@ -310,6 +314,7 @@ function ListenPanelRound(
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
           isListening={speechBusy}
+          state={useMobileSpeechFallback ? mobileRecordButtonState : undefined}
           onStart={startListenRound}
           onStop={stopListenRound}
           disabled={isInterpreting && !speechBusy}
@@ -325,6 +330,11 @@ function ListenPanelRound(
       </div>
 
       {!useMobileSpeechFallback && speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
+      {useMobileSpeechFallback && mobileSpeech.status === "starting" ? (
+        <div className="text-[13px] leading-5 text-stone-500">
+          <span className="font-medium text-stone-700">正在打开麦克风…</span>
+        </div>
+      ) : null}
       {useMobileSpeechFallback && mobileSpeech.status === "recording" ? (
         <div className="text-[13px] leading-5 text-stone-500">
           <span className="font-medium text-stone-700">正在录音，点停止后显示文字</span>

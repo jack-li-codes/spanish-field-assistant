@@ -3,13 +3,13 @@ import {
   type TranscriptionErrorCode,
 } from "@/lib/speech/transcriptionDiagnostics";
 
-export type MediaRecorderTranscriptionLifecycleStatus = "idle" | "recording" | "transcribing" | "error";
+export type MediaRecorderTranscriptionLifecycleStatus = "idle" | "starting" | "recording" | "transcribing" | "error";
 
 export function canStartMediaRecorderSession(params: {
   recorderState: RecordingState | "none";
   status: MediaRecorderTranscriptionLifecycleStatus;
 }) {
-  return params.recorderState !== "recording" && params.status !== "transcribing";
+  return params.recorderState !== "recording" && params.status === "idle";
 }
 
 export function getMediaRecorderFailureState(code: TranscriptionErrorCode | "CLIENT_RECORDER_ERROR" | null) {

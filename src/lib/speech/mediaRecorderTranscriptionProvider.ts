@@ -12,7 +12,7 @@ import {
 } from "@/lib/speech/transcriptionDiagnostics";
 import type { LanguageCode } from "@/lib/types/conversation";
 
-export type MediaRecorderTranscriptionStatus = "idle" | "recording" | "transcribing" | "error";
+export type MediaRecorderTranscriptionStatus = "idle" | "starting" | "recording" | "transcribing" | "error";
 
 export type MediaRecorderTranscriptionDebug = {
   audioBlobSize: number | null;
@@ -39,6 +39,12 @@ export type MediaRecorderTranscriptionProvider = {
 };
 
 const TRANSCRIPTION_UNAVAILABLE = getTranscriptionUserMessage("MISSING_OPENAI_API_KEY");
+const TRANSCRIPTION_TIMEOUT_MS = 25_000;
+const RECORDING_TIMESLICE_MS = 250;
+const MIN_RECORDING_DURATION_MS = 500;
+const MAX_RECORDING_DURATION_MS = 45_000;
+const TOO_SHORT_RECORDING_MESSAGE = "录音时间太短，请再说一次。";
+const TRANSCRIPTION_TIMEOUT_MESSAGE = "转写超时，请检查网络后重试。";
 
 const INITIAL_DEBUG: MediaRecorderTranscriptionDebug = {
   audioBlobSize: null,
@@ -66,6 +72,10 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
   const sessionIdRef = useRef(0);
   const statusRef = useRef<MediaRecorderTranscriptionStatus>("idle");
   const debugRef = useRef<MediaRecorderTranscriptionDebug>(INITIAL_DEBUG);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const transcriptionTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const maxRecordingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const recordingStartedAtRef = useRef<number | null>(null);
 
   const [status, setStatus] = useState<MediaRecorderTranscriptionStatus>("idle");
   const [transcript, setTranscript] = useState("");
@@ -99,8 +109,25 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
     }
   }, []);
 
+  const clearMaxRecordingTimer = useCallback(() => {
+    if (!maxRecordingTimerRef.current) return;
+    clearTimeout(maxRecordingTimerRef.current);
+    maxRecordingTimerRef.current = null;
+  }, []);
+
+  const cancelTranscriptionRequest = useCallback(() => {
+    if (transcriptionTimeoutRef.current) {
+      clearTimeout(transcriptionTimeoutRef.current);
+      transcriptionTimeoutRef.current = null;
+    }
+    abortControllerRef.current?.abort();
+    abortControllerRef.current = null;
+  }, []);
+
   const reset = useCallback(() => {
     sessionIdRef.current += 1;
+    cancelTranscriptionRequest();
+    clearMaxRecordingTimer();
     const recorder = recorderRef.current;
     const stream = streamRef.current;
     clearRecorderHandlers(recorder);
@@ -111,6 +138,7 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
     }
     recorderRef.current = null;
     chunksRef.current = [];
+    recordingStartedAtRef.current = null;
     transcriptRef.current = "";
     setTranscript("");
     setError(null);
@@ -120,7 +148,7 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
       transcriptionErrorMessage: null,
     });
     stopStream(stream);
-  }, [setRecorderStatus, stopStream, updateDebug]);
+  }, [cancelTranscriptionRequest, clearMaxRecordingTimer, setRecorderStatus, stopStream, updateDebug]);
 
   const consumeTranscript = useCallback(() => {
     const next = transcriptRef.current.trim();
@@ -133,6 +161,7 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
   const transcribeBlob = useCallback(
     async (blob: Blob, sessionId: number) => {
       if (sessionIdRef.current !== sessionId) return;
+      cancelTranscriptionRequest();
       setRecorderStatus("transcribing");
       setError(null);
       updateDebug({
@@ -146,6 +175,12 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
       });
 
       try {
+        const abortController = new AbortController();
+        abortControllerRef.current = abortController;
+        transcriptionTimeoutRef.current = setTimeout(() => {
+          abortController.abort();
+        }, TRANSCRIPTION_TIMEOUT_MS);
+
         const formData = new FormData();
         formData.set("audio", blob, `speech.${blob.type.includes("mp4") ? "mp4" : "webm"}`);
         formData.set("language", language);
@@ -153,7 +188,12 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
         const response = await fetch("/api/transcribe", {
           method: "POST",
           body: formData,
+          signal: abortController.signal,
         });
+        if (transcriptionTimeoutRef.current) {
+          clearTimeout(transcriptionTimeoutRef.current);
+          transcriptionTimeoutRef.current = null;
+        }
         updateDebug({
           uploadFinishedAt: Date.now(),
           transcriptionHttpStatus: response.status,
@@ -176,6 +216,19 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
         setRecorderStatus("idle");
       } catch (transcriptionError) {
         if (sessionIdRef.current !== sessionId) return;
+        if (isAbortError(transcriptionError)) {
+          if (abortControllerRef.current?.signal.aborted) {
+            const nextMessage = TRANSCRIPTION_TIMEOUT_MESSAGE;
+            setError(nextMessage);
+            updateDebug({
+              uploadFinishedAt: Date.now(),
+              transcriptionErrorCode: null,
+              transcriptionErrorMessage: nextMessage,
+            });
+            setRecorderStatus("idle");
+          }
+          return;
+        }
         const nextError = normalizeTranscriptionError(transcriptionError);
         const failureState = getMediaRecorderFailureState(nextError.code);
         setError(failureState.message);
@@ -187,14 +240,16 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
         setRecorderStatus(failureState.status);
       } finally {
         if (sessionIdRef.current === sessionId) {
-          stopStream();
-          clearRecorderHandlers(recorderRef.current);
-          recorderRef.current = null;
+          if (transcriptionTimeoutRef.current) {
+            clearTimeout(transcriptionTimeoutRef.current);
+            transcriptionTimeoutRef.current = null;
+          }
+          abortControllerRef.current = null;
           chunksRef.current = [];
         }
       }
     },
-    [language, setRecorderStatus, stopStream, updateDebug]
+    [cancelTranscriptionRequest, language, setRecorderStatus, updateDebug]
   );
 
   const startRecording = useCallback(async () => {
@@ -217,15 +272,20 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
       return;
     }
 
+    cancelTranscriptionRequest();
+    clearMaxRecordingTimer();
     setError(null);
     transcriptRef.current = "";
     setTranscript("");
     chunksRef.current = [];
     const sessionId = sessionIdRef.current + 1;
     sessionIdRef.current = sessionId;
+    const recordingStartTime = Date.now();
+    recordingStartedAtRef.current = recordingStartTime;
+    setRecorderStatus("starting");
     updateDebug({
       ...INITIAL_DEBUG,
-      recordingStartTime: Date.now(),
+      recordingStartTime,
     });
 
     try {
@@ -247,6 +307,7 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
 
       recorder.onerror = () => {
         if (sessionIdRef.current !== sessionId) return;
+        clearMaxRecordingTimer();
         const message = "录音失败，请重试或手动输入。";
         setError(message);
         updateDebug({
@@ -257,28 +318,46 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
         setRecorderStatus("idle");
         clearRecorderHandlers(recorder);
         recorderRef.current = null;
+        recordingStartedAtRef.current = null;
+        chunksRef.current = [];
         stopStream(stream);
       };
 
       recorder.onstop = () => {
         const recordingStopTime = Date.now();
+        clearMaxRecordingTimer();
         if (sessionIdRef.current !== sessionId) {
           clearRecorderHandlers(recorder);
+          recorderRef.current = null;
+          chunksRef.current = [];
+          recordingStartedAtRef.current = null;
           stopStream(stream);
           return;
         }
         const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
+        const recordingDuration = recordingStartedAtRef.current ? recordingStopTime - recordingStartedAtRef.current : 0;
         updateDebug({
           audioBlobSize: blob.size,
           audioMimeType: blob.type || null,
           recordingStopTime,
         });
         clearRecorderHandlers(recorder);
+        recorderRef.current = null;
+        chunksRef.current = [];
+        recordingStartedAtRef.current = null;
+        stopStream(stream);
+        if (recordingDuration < MIN_RECORDING_DURATION_MS) {
+          setError(TOO_SHORT_RECORDING_MESSAGE);
+          setRecorderStatus("idle");
+          updateDebug({
+            transcriptionErrorCode: "EMPTY_AUDIO",
+            transcriptionErrorMessage: TOO_SHORT_RECORDING_MESSAGE,
+          });
+          return;
+        }
         if (!blob.size) {
           setError("没有录到声音，请再试一次");
           setRecorderStatus("idle");
-          stopStream(stream);
-          recorderRef.current = null;
           updateDebug({
             transcriptionErrorCode: "EMPTY_AUDIO",
             transcriptionErrorMessage: "没有录到声音，请再试一次",
@@ -288,10 +367,15 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
         void transcribeBlob(blob, sessionId);
       };
 
-      recorder.start();
+      recorder.start(RECORDING_TIMESLICE_MS);
       setRecorderStatus("recording");
+      maxRecordingTimerRef.current = setTimeout(() => {
+        if (sessionIdRef.current !== sessionId || recorder.state !== "recording") return;
+        recorder.stop();
+      }, MAX_RECORDING_DURATION_MS);
     } catch {
       if (sessionIdRef.current !== sessionId) return;
+      clearMaxRecordingTimer();
       const message = "无法使用麦克风，请允许权限后重试。";
       setError(message);
       updateDebug({
@@ -301,17 +385,17 @@ export function useMediaRecorderTranscriptionProvider(language: LanguageCode): M
       });
       setRecorderStatus("idle");
       stopStream();
+      recorderRef.current = null;
+      chunksRef.current = [];
+      recordingStartedAtRef.current = null;
     }
-  }, [isSupported, setRecorderStatus, stopStream, transcribeBlob, updateDebug]);
+  }, [cancelTranscriptionRequest, clearMaxRecordingTimer, isSupported, setRecorderStatus, stopStream, transcribeBlob, updateDebug]);
 
   const stopRecording = useCallback(() => {
     if (recorderRef.current?.state === "recording") {
       recorderRef.current.stop();
-      return;
     }
-    stopStream();
-    setRecorderStatus("idle");
-  }, [setRecorderStatus, stopStream]);
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -381,6 +465,12 @@ function normalizeTranscriptionError(error: unknown): {
     code: null,
     message: getTranscriptionUserMessage("UNKNOWN_TRANSCRIPTION_ERROR"),
   };
+}
+
+function isAbortError(error: unknown) {
+  return error instanceof DOMException
+    ? error.name === "AbortError"
+    : error instanceof Error && error.name === "AbortError";
 }
 
 async function readTranscriptionError(response: Response): Promise<{ code: TranscriptionErrorCode; message: string }> {

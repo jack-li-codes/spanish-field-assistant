@@ -1,10 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Eraser, Send } from "lucide-react";
 import { generateSpanish } from "@/lib/ai/generateSpanish";
 import { appendCommittedTranscript, isSpeechStartBusy } from "@/lib/speech/browserSpeechLifecycle";
 import { useBrowserSpeechProvider } from "@/lib/speech/browserSpeechProvider";
+import { useMediaRecorderTranscriptionProvider } from "@/lib/speech/mediaRecorderTranscriptionProvider";
+import { isMobileBrowser } from "@/lib/platform/mobile";
 import type {
   ConversationTurn,
   CurrentDraftReply,
@@ -20,8 +22,15 @@ import { SpeechStatus } from "@/components/audio/SpeechStatus";
 import { ReplyCard } from "@/components/conversation/ReplyCard";
 import { TranscriptEditor } from "@/components/conversation/TranscriptEditor";
 
+const noopSubscribe = () => () => {};
+
+function useIsMobileBrowser() {
+  return useSyncExternalStore(noopSubscribe, isMobileBrowser, () => false);
+}
+
 function detectInputLanguage(text: string): LanguageCode {
-  return /[\u3400-\u9fff]/.test(text) ? "zh-CN" : "en-US";
+  if (/[A-Za-z]/.test(text) && !/[\u3400-\u9fff]/.test(text)) return "en-US";
+  return "zh-CN";
 }
 
 const TELCEL_QUICK_QUESTIONS = [
@@ -65,6 +74,11 @@ export function SpeakPanel(props: {
   tts: TtsProvider;
 }) {
   const speech = useBrowserSpeechProvider(detectInputLanguage(props.draft || "我想说"));
+  const [mobileSpeechLanguage, setMobileSpeechLanguage] = useState<LanguageCode>("zh-CN");
+  const mobileSpeech = useMediaRecorderTranscriptionProvider(mobileSpeechLanguage);
+  const useMobileSpeechFallback = useIsMobileBrowser();
+  const [mobileStartRequestId, setMobileStartRequestId] = useState(0);
+  const lastStartedMobileRequestIdRef = useRef(0);
   const [result, setResult] = useState<GenerateSpanishResult | null>(() => getPersistedResult(props.draftReply, props.draft));
   const [sourceText, setSourceText] = useState(props.draftReply?.sourceText || "");
   const [currentTurnId, setCurrentTurnId] = useState<string | null>(null);
@@ -81,7 +95,44 @@ export function SpeakPanel(props: {
     [propOnDraftChange]
   );
   const speechFinalText = speech.finalText;
-  const speechBusy = isSpeechStartBusy(speech.status);
+  const mobileSpeechBusy =
+    mobileSpeech.status === "starting" || mobileSpeech.status === "recording" || mobileSpeech.status === "transcribing";
+  const mobileRecordButtonState =
+    mobileSpeech.status === "starting" || mobileSpeech.status === "recording" || mobileSpeech.status === "transcribing"
+      ? mobileSpeech.status
+      : "idle";
+  const speechBusy = useMobileSpeechFallback ? mobileSpeechBusy : isSpeechStartBusy(speech.status);
+
+  const requestMobileSpeechStart = useCallback(() => {
+    setMobileSpeechLanguage(detectInputLanguage(draftRef.current || "我想说"));
+    setMobileStartRequestId((current) => current + 1);
+  }, []);
+
+  const startSpeech = useCallback(() => {
+    if (useMobileSpeechFallback) {
+      requestMobileSpeechStart();
+      return;
+    }
+    speech.start();
+  }, [requestMobileSpeechStart, speech, useMobileSpeechFallback]);
+
+  const stopSpeech = useCallback(() => {
+    if (useMobileSpeechFallback) {
+      mobileSpeech.stopRecording();
+      return;
+    }
+    speech.stop();
+  }, [mobileSpeech, speech, useMobileSpeechFallback]);
+
+  const clearAndReset = useCallback(() => {
+    mobileSpeech.reset();
+    speech.cancel();
+    props.tts.clear();
+    onDraftChange("");
+    setResult(null);
+    setSourceText("");
+    props.onClearDraftReply();
+  }, [mobileSpeech, onDraftChange, props, speech]);
 
   useEffect(() => {
     draftRef.current = props.draft;
@@ -95,6 +146,21 @@ export function SpeakPanel(props: {
     draftRef.current = next;
     onDraftChange(next);
   }, [onDraftChange, speech, speechFinalText]);
+
+  useEffect(() => {
+    if (!useMobileSpeechFallback || mobileStartRequestId === lastStartedMobileRequestIdRef.current) return;
+    lastStartedMobileRequestIdRef.current = mobileStartRequestId;
+    void mobileSpeech.startRecording();
+  }, [mobileSpeech, mobileStartRequestId, useMobileSpeechFallback]);
+
+  useEffect(() => {
+    if (!useMobileSpeechFallback || !mobileSpeech.transcript) return;
+    const committedText = mobileSpeech.consumeTranscript();
+    if (!committedText) return;
+    const next = appendCommittedTranscript(draftRef.current, committedText);
+    draftRef.current = next;
+    onDraftChange(next);
+  }, [mobileSpeech, mobileSpeech.transcript, onDraftChange, useMobileSpeechFallback]);
 
   async function runGenerate(variant: "normal" | "shorter" = "normal") {
     const confirmed = props.draft.trim();
@@ -171,13 +237,14 @@ export function SpeakPanel(props: {
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
           isListening={speechBusy}
-          onStart={speech.start}
-          onStop={speech.stop}
+          state={useMobileSpeechFallback ? mobileRecordButtonState : undefined}
+          onStart={startSpeech}
+          onStop={stopSpeech}
           disabled={isGenerating && !speechBusy}
         />
         <button
           type="button"
-          onClick={speech.start}
+          onClick={startSpeech}
           disabled={isGenerating || speechBusy}
           className="min-h-12 rounded-full border border-stone-300 px-4 text-[14px] font-semibold text-stone-800 disabled:opacity-50"
         >
@@ -185,14 +252,7 @@ export function SpeakPanel(props: {
         </button>
         <button
           type="button"
-          onClick={() => {
-            speech.cancel();
-            props.tts.clear();
-            onDraftChange("");
-            setResult(null);
-            setSourceText("");
-            props.onClearDraftReply();
-          }}
+          onClick={clearAndReset}
           className="inline-flex min-h-12 items-center gap-1.5 rounded-full bg-stone-100 px-4 text-[14px] font-semibold text-stone-700"
         >
           <Eraser size={16} />
@@ -200,8 +260,26 @@ export function SpeakPanel(props: {
         </button>
       </div>
 
-      {speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
-      {speech.partialText ? (
+      {!useMobileSpeechFallback && speech.status !== "idle" ? <SpeechStatus status={speech.status} error={speech.error} /> : null}
+      {useMobileSpeechFallback && mobileSpeech.status === "starting" ? (
+        <div className="text-[13px] leading-5 text-stone-500">
+          <span className="font-medium text-stone-700">正在打开麦克风…</span>
+        </div>
+      ) : null}
+      {useMobileSpeechFallback && mobileSpeech.status === "recording" ? (
+        <div className="text-[13px] leading-5 text-stone-500">
+          <span className="font-medium text-stone-700">正在录音，点停止后显示文字</span>
+        </div>
+      ) : null}
+      {useMobileSpeechFallback && mobileSpeech.status === "transcribing" ? (
+        <div className="text-[13px] leading-5 text-stone-500">
+          <span className="font-medium text-stone-700">正在转写…</span>
+        </div>
+      ) : null}
+      {useMobileSpeechFallback && mobileSpeech.error ? (
+        <p className="rounded-[14px] bg-amber-50 px-3 py-2 text-[14px] leading-6 text-amber-900">{mobileSpeech.error}</p>
+      ) : null}
+      {!useMobileSpeechFallback && speech.partialText ? (
         <p className="rounded-[14px] bg-emerald-50 px-3 py-2 text-[14px] leading-6 text-emerald-900">
           {speech.partialText}
         </p>

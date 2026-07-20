@@ -113,6 +113,64 @@ test("prepared talk total progress is shown in the panel summary", () => {
   assert.match(panelSource, /已完成 \$\{progress\.done\}/);
 });
 
+test("prepared talk panel top level renders collapsed by default with summary stats", () => {
+  assert.match(panelSource, /const \[isOpen, setIsOpen\] = useState\(false\)/);
+  assert.match(panelSource, /setIsOpen\(\(value\) => !value\)/);
+  assert.match(panelSource, /\{isOpen \? "收起" : "展开"\}/);
+  assert.match(panelSource, /const statsText = `\$\{plan\?\.categories\.length \|\| 0\} 类 · \$\{progress\.total\} 项 · 已完成 \$\{progress\.done\}`/);
+});
+
+test("prepared talk management and prepared sections start collapsed", () => {
+  assert.match(panelSource, /const \[isManagementOpen, setIsManagementOpen\] = useState\(false\)/);
+  assert.match(panelSource, /const \[isTalksOpen, setIsTalksOpen\] = useState\(false\)/);
+  assert.match(panelSource, /准备与管理/);
+  assert.match(panelSource, /已准备话术/);
+});
+
+test("prepared talk secondary sections toggle independently", () => {
+  assert.match(panelSource, /setIsManagementOpen\(\(value\) => !value\)/);
+  assert.match(panelSource, /setIsTalksOpen\(\(value\) => !value\)/);
+  const managementStart = panelSource.indexOf("setIsManagementOpen((value) => !value)");
+  const talksStart = panelSource.indexOf("setIsTalksOpen((value) => !value)");
+  assert.notEqual(managementStart, talksStart);
+});
+
+test("prepared talk new categories and items are collapsed by default", () => {
+  assert.match(panelSource, /isCollapsed: true/);
+  assert.match(panelSource, /isExpanded: false/);
+});
+
+test("prepared talk category titles use rendered Chinese ordinals", () => {
+  assert.match(panelSource, /function toChineseOrdinal\(value: number\)/);
+  assert.match(panelSource, /\{toChineseOrdinal\(categoryIndex \+ 1\)\}、\{category\.title\}/);
+  assert.match(panelSource, /if \(value < 20\) return `十\$\{digits\[value - 10\]\}`/);
+});
+
+test("prepared talk rendered ordinal does not mutate category title", () => {
+  assert.doesNotMatch(panelSource, /title:\s*`.*toChineseOrdinal/);
+  assert.doesNotMatch(panelSource, /category\.title\s*=\s*.*toChineseOrdinal/);
+});
+
+test("prepared talk ordinal supports second and twelfth categories", () => {
+  assert.match(panelSource, /digits = \["", "一", "二"/);
+  assert.match(panelSource, /if \(value < 20\) return `十\$\{digits\[value - 10\]\}`/);
+});
+
+test("prepared talk import opens the panel and prepared talks without expanding categories", () => {
+  const importBody = getFunctionBody(panelSource, "importPreview");
+  assert.match(importBody, /setIsOpen\(true\)/);
+  assert.match(importBody, /setIsTalksOpen\(true\)/);
+  assert.match(importBody, /setIsManagementOpen\(true\)/);
+  assert.match(importBody, /scrollIntoView/);
+  assert.doesNotMatch(importBody, /isCollapsed: false|isExpanded: true/);
+});
+
+test("prepared talk top-level collapse keeps generation and plan state in the component", () => {
+  assert.match(panelSource, /const \[batchProgress, setBatchProgress\]/);
+  assert.match(panelSource, /\{isOpen \? \(/);
+  assert.doesNotMatch(panelSource, /return null;\s*\/\/.*isOpen/);
+});
+
 test("prepared talk reset completion only resets item status", () => {
   const resetBody = getFunctionBody(panelSource, "resetProgress");
 
@@ -131,6 +189,11 @@ test("prepared talk locked categories hide edit and delete actions", () => {
   assert.match(panelSource, /disabled=\{category\.isLocked\}/);
   assert.match(panelSource, /if \(category\.isLocked\) return category/);
   assert.match(panelSource, /!\s*category\.isLocked \? \(\s*<button type="button" disabled=\{!item\.sourceText\.trim\(\) \|\| item\.generationStatus === "generating"\}/);
+});
+
+test("prepared talk lock and delete buttons stop propagation", () => {
+  assert.match(panelSource, /event\.stopPropagation\(\); updateCategory\(category\.id/);
+  assert.match(panelSource, /event\.stopPropagation\(\); updatePlan\(\(current\) =>/);
 });
 
 test("prepared talk locked categories still allow playback, show, reuse, and completion", () => {

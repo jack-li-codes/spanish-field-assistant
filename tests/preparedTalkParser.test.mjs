@@ -31,6 +31,13 @@ test("prepared talk parser recognizes Chinese category headings", () => {
   assert.equal(plan.categories[0].title, "到达后先报到");
 });
 
+test("prepared talk parser creates imported categories collapsed by default", () => {
+  const plan = parsePreparedTalkText({ scenarioId: "camp", now: 1, text: "一、报到\n1. 身份\n你好" });
+
+  assert.equal(plan.categories[0].isCollapsed, true);
+  assert.equal(plan.categories[0].items[0].isExpanded, false);
+});
+
 test("prepared talk parser recognizes numbered items", () => {
   const plan = parsePreparedTalkText({ scenarioId: "camp", now: 1, text: "一、报到\n1. 说明身份\n你好\n2. 确认地点\n今天在这里吗？" });
 

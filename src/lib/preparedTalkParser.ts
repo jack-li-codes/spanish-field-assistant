@@ -129,7 +129,7 @@ export function parsePreparedTalkText(params: {
       currentCategory = {
         id: createId("prepared-category", `${now}-${categories.length}`),
         title,
-        isCollapsed: false,
+        isCollapsed: true,
         isLocked: false,
         sortOrder: categories.length,
         items: [],
@@ -164,7 +164,7 @@ export function parsePreparedTalkText(params: {
       currentCategory = {
         id: createId("prepared-category", `${now}-${categories.length}`),
         title: categoryTitle,
-        isCollapsed: false,
+        isCollapsed: true,
         isLocked: false,
         sortOrder: categories.length,
         items: [],

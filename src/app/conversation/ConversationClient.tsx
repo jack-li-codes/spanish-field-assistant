@@ -35,6 +35,10 @@ import { ShowToOtherModal } from "@/components/conversation/ShowToOtherModal";
 
 type WorkAction = ConversationWorkMode;
 
+function getEditableHistoryText(message: ConversationMessage) {
+  return message.sourceText?.trim() || message.chineseText?.trim() || "";
+}
+
 function createStableSession(scenarioId: string): ConversationSession {
   return {
     storageVersion: 2,
@@ -149,6 +153,9 @@ function LoadedConversationClient({
   const [activeAction, setActiveAction] = useState<WorkAction | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [showToOther, setShowToOther] = useState<DisplayOverlayState | null>(null);
+  const [reuseRequest, setReuseRequest] = useState<{ id: number; text: string } | null>(null);
+  const [pendingReuseText, setPendingReuseText] = useState<string | null>(null);
+  const [reuseConfirmText, setReuseConfirmText] = useState("");
   const tts = useElevenLabsTts();
 
   useEffect(() => {
@@ -229,6 +236,7 @@ function LoadedConversationClient({
         spanishText: draft.spanish,
         chineseText: draft.chinese,
         englishText: draft.english,
+        sourceText: draft.sourceText?.trim() || undefined,
         createdAt,
         source,
       };
@@ -275,6 +283,12 @@ function LoadedConversationClient({
     setShowToOther(createDisplayOverlayState(text, activeAction));
   }
 
+  function handleShowHistoryMessage(message: ConversationMessage) {
+    if (message.speaker !== "me" || !message.spanishText.trim()) return;
+    tts.stop();
+    setShowToOther(createDisplayOverlayState(message.spanishText, activeAction));
+  }
+
   function handleCloseShowToOther() {
     const returnMode = getModeAfterDisplayClose(showToOther, activeAction);
     setShowToOther(null);
@@ -309,6 +323,42 @@ function LoadedConversationClient({
       currentDraftReply: undefined,
       latestSpanish: "",
     });
+  }
+
+  function loadHistoryTextForReuse(text: string) {
+    tts.stop();
+    setActiveAction("speak");
+    setSession((current) => ({
+      ...current,
+      activeMode: "speak",
+      speakDraft: text,
+      currentDraftReply: undefined,
+      latestSpanish: "",
+      updatedAt: Date.now(),
+    }));
+    setReuseRequest({ id: Date.now(), text });
+    setPendingReuseText(null);
+    setReuseConfirmText("");
+  }
+
+  function handleReuseHistoryMessage(message: ConversationMessage) {
+    if (message.speaker !== "me") return;
+    const text = getEditableHistoryText(message);
+    if (!text) return;
+
+    if (session.currentDraftReply) {
+      setPendingReuseText(text);
+      setReuseConfirmText("当前有尚未使用的生成结果。载入历史话术将清除当前结果。");
+      return;
+    }
+
+    if (session.speakDraft.trim()) {
+      setPendingReuseText(text);
+      setReuseConfirmText("当前有尚未完成的内容，是否用历史话术替换？");
+      return;
+    }
+
+    loadHistoryTextForReuse(text);
   }
 
   if (!loaded) {
@@ -415,6 +465,7 @@ function LoadedConversationClient({
                 onShow={handleShowToOther}
                 onCommitDraft={handleCommitDraft}
                 tts={tts}
+                reuseRequest={reuseRequest}
               />
             )}
           </>
@@ -430,6 +481,9 @@ function LoadedConversationClient({
           scenarios={activeScenarios}
           onDeleteMessages={deleteMessages}
           onClearMessages={clearMessages}
+          tts={tts}
+          onShowMessage={handleShowHistoryMessage}
+          onReuseMessage={handleReuseHistoryMessage}
         />
         {(session.speakDraft || session.listenDraft || session.currentDraftReply) ? (
           <div className="flex justify-end">
@@ -441,6 +495,34 @@ function LoadedConversationClient({
       </main>
 
       <ShowToOtherModal text={showToOther?.text || null} onClose={handleCloseShowToOther} tts={tts} />
+      {reuseConfirmText ? (
+        <div className="fixed inset-0 z-50 flex items-end bg-stone-950/30 p-3 sm:items-center sm:justify-center">
+          <section className="w-full max-w-sm rounded-[20px] bg-white p-4 shadow-2xl">
+            <p className="text-[16px] font-semibold leading-6 text-stone-950">{reuseConfirmText}</p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingReuseText(null);
+                  setReuseConfirmText("");
+                }}
+                className="min-h-11 flex-1 rounded-full border border-stone-300 text-[14px] font-semibold text-stone-800"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (pendingReuseText) loadHistoryTextForReuse(pendingReuseText);
+                }}
+                className="min-h-11 flex-1 rounded-full bg-emerald-700 text-[14px] font-semibold text-white"
+              >
+                载入历史话术
+              </button>
+            </div>
+          </section>
+        </div>
+      ) : null}
     </div>
   );
 }

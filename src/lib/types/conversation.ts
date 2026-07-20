@@ -24,6 +24,7 @@ export type ConversationMessage = {
   spanishText: string;
   chineseText?: string;
   englishText?: string;
+  sourceText?: string;
   intentSummary?: string;
   createdAt: number;
   source: ConversationMessageSource;

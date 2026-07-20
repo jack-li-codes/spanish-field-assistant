@@ -8,6 +8,7 @@ export function TranscriptEditor(props: {
   placeholder: string;
   onChange: (value: string) => void;
   hideLabel?: boolean;
+  focusSignal?: number;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -17,6 +18,11 @@ export function TranscriptEditor(props: {
     textarea.style.height = "auto";
     textarea.style.height = `${Math.min(textarea.scrollHeight, 168)}px`;
   }, [props.value]);
+
+  useEffect(() => {
+    if (!props.focusSignal) return;
+    textareaRef.current?.focus();
+  }, [props.focusSignal]);
 
   return (
     <label className="block">

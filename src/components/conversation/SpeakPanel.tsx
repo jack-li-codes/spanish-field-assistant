@@ -72,7 +72,12 @@ export function SpeakPanel(props: {
   onShow: (text: string) => void;
   onCommitDraft: (action: DraftCommitAction) => void;
   tts: TtsProvider;
+  reuseRequest?: {
+    id: number;
+    text: string;
+  } | null;
 }) {
+  const sectionRef = useRef<HTMLElement | null>(null);
   const speech = useBrowserSpeechProvider(detectInputLanguage(props.draft || "我想说"));
   const [mobileSpeechLanguage, setMobileSpeechLanguage] = useState<LanguageCode>("zh-CN");
   const mobileSpeech = useMediaRecorderTranscriptionProvider(mobileSpeechLanguage);
@@ -85,8 +90,12 @@ export function SpeakPanel(props: {
   const [isGenerating, setIsGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const draftRef = useRef(props.draft);
+  const lastReuseRequestIdRef = useRef<number | null>(null);
   const isDirty = Boolean(result && props.draft.trim() !== sourceText.trim());
   const propOnDraftChange = props.onDraftChange;
+  const propOnClearDraftReply = props.onClearDraftReply;
+  const reuseRequest = props.reuseRequest;
+  const tts = props.tts;
   const onDraftChange = useCallback(
     (value: string) => {
       draftRef.current = value;
@@ -137,6 +146,23 @@ export function SpeakPanel(props: {
   useEffect(() => {
     draftRef.current = props.draft;
   }, [props.draft]);
+
+  useEffect(() => {
+    if (!reuseRequest) return;
+    if (lastReuseRequestIdRef.current === reuseRequest.id) return;
+    lastReuseRequestIdRef.current = reuseRequest.id;
+    tts.stop();
+    draftRef.current = reuseRequest.text;
+    onDraftChange(reuseRequest.text);
+    setResult(null);
+    setSourceText("");
+    setCurrentTurnId(null);
+    setError(null);
+    propOnClearDraftReply();
+    window.requestAnimationFrame(() => {
+      sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }, [onDraftChange, propOnClearDraftReply, reuseRequest, tts]);
 
   useEffect(() => {
     if (!speechFinalText) return;
@@ -233,7 +259,7 @@ export function SpeakPanel(props: {
   }
 
   return (
-    <section className="space-y-4 rounded-[24px] bg-white p-5 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)] sm:p-6">
+    <section ref={sectionRef} className="space-y-4 rounded-[24px] bg-white p-5 shadow-[0_1px_0_rgba(28,25,23,0.08),0_16px_34px_rgba(28,25,23,0.07)] sm:p-6">
       <div className="flex flex-wrap items-center gap-2">
         <RecordButton
           isListening={speechBusy}
@@ -291,6 +317,7 @@ export function SpeakPanel(props: {
         placeholder="说中文，我帮你变成西班牙语"
         onChange={onDraftChange}
         hideLabel
+        focusSignal={reuseRequest?.id}
       />
 
       {props.scenario.id === "jack-telcel" ? (

@@ -1,11 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Download, Trash2 } from "lucide-react";
+import { Download, Eye, RotateCcw, Trash2 } from "lucide-react";
 import { loadAllConversationSessions } from "@/lib/storage/conversationStorage";
 import type { ConversationMessage } from "@/lib/types/conversation";
 import type { Scenario } from "@/lib/types/scenario";
+import type { TtsProvider } from "@/lib/tts/types";
 import { cn } from "@/lib/utils";
+import { AudioPlayerButton } from "@/components/audio/AudioPlayerButton";
 
 function formatTime(timestamp: number) {
   return new Date(timestamp).toLocaleTimeString("zh-CN", {
@@ -74,11 +76,18 @@ function EnglishBlock({ text }: { text?: string }) {
 function MessageItem({
   message,
   fullTime = false,
+  tts,
+  onShow,
+  onReuse,
 }: {
   message: ConversationMessage;
   fullTime?: boolean;
+  tts?: TtsProvider;
+  onShow?: (message: ConversationMessage) => void;
+  onReuse?: (message: ConversationMessage) => void;
 }) {
   const isOther = message.speaker === "other";
+  const editableText = message.sourceText?.trim() || message.chineseText?.trim() || "";
 
   return (
     <article
@@ -100,6 +109,39 @@ function MessageItem({
         <MessageText text={message.chineseText} />
         <EnglishBlock text={message.englishText} />
       </div>
+      {!isOther ? (
+        <div className="mt-2 flex flex-wrap gap-2">
+          {onShow ? (
+            <button
+              type="button"
+              onClick={() => onShow(message)}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border border-stone-300 bg-white px-3 text-[13px] font-semibold text-stone-900"
+            >
+              <Eye size={15} />
+              给对方看
+            </button>
+          ) : null}
+          {tts ? (
+            <AudioPlayerButton
+              text={message.spanishText}
+              tts={tts}
+              label="播放"
+              variant="secondary"
+            />
+          ) : null}
+          {onReuse ? (
+            <button
+              type="button"
+              disabled={!editableText}
+              onClick={() => onReuse(message)}
+              className="inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full bg-emerald-50 px-3 text-[13px] font-semibold text-emerald-800 disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <RotateCcw size={15} />
+              修改再用
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </article>
   );
 }
@@ -180,12 +222,18 @@ export function ConversationHistory({
   scenarios,
   onDeleteMessages,
   onClearMessages,
+  tts,
+  onShowMessage,
+  onReuseMessage,
 }: {
   messages: ConversationMessage[];
   scenario: Scenario;
   scenarios: Scenario[];
   onDeleteMessages: (ids: string[]) => void;
   onClearMessages: () => void;
+  tts: TtsProvider;
+  onShowMessage: (message: ConversationMessage) => void;
+  onReuseMessage: (message: ConversationMessage) => void;
 }) {
   const ordered = useMemo(
     () =>
@@ -268,7 +316,7 @@ export function ConversationHistory({
         {isRecentExpanded ? (
           <div className="mt-2 space-y-1.5">
             {recent.map((message) => (
-              <MessageItem key={message.id} message={message} />
+              <MessageItem key={message.id} message={message} tts={tts} onShow={onShowMessage} onReuse={onReuseMessage} />
             ))}
           </div>
         ) : null}
@@ -337,7 +385,7 @@ export function ConversationHistory({
                       />
                     ) : null}
                     <div className="min-w-0 flex-1">
-                      <MessageItem message={message} fullTime />
+                      <MessageItem message={message} fullTime tts={tts} onShow={onShowMessage} onReuse={onReuseMessage} />
                     </div>
                   </div>
                 ))}

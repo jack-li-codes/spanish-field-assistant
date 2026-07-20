@@ -85,6 +85,7 @@ function migrateTurnsToMessages(turns: ConversationTurn[], fallbackScenarioId: s
           spanishText: reply.spanish,
           chineseText: reply.chinese,
           englishText: reply.english,
+          sourceText: (turn.editedSourceText || turn.rawTranscript || "").trim() || undefined,
           createdAt,
           source: "confirmed",
         });

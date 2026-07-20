@@ -32,6 +32,7 @@ import { SpeakPanel } from "@/components/conversation/SpeakPanel";
 import { ListenPanel } from "@/components/conversation/ListenPanel";
 import { ConversationHistory } from "@/components/conversation/ConversationHistory";
 import { ShowToOtherModal } from "@/components/conversation/ShowToOtherModal";
+import { PreparedTalkPanel } from "@/components/prepared-talk/PreparedTalkPanel";
 
 type WorkAction = ConversationWorkMode;
 
@@ -325,6 +326,10 @@ function LoadedConversationClient({
     });
   }
 
+  function loadTextIntoSpeakPanel(text: string) {
+    loadHistoryTextForReuse(text);
+  }
+
   function loadHistoryTextForReuse(text: string) {
     tts.stop();
     setActiveAction("speak");
@@ -339,6 +344,24 @@ function LoadedConversationClient({
     setReuseRequest({ id: Date.now(), text });
     setPendingReuseText(null);
     setReuseConfirmText("");
+  }
+
+  function requestReuseText(text: string) {
+    if (!text) return;
+
+    if (session.currentDraftReply) {
+      setPendingReuseText(text);
+      setReuseConfirmText("当前有尚未使用的生成结果。载入历史话术将清除当前结果。");
+      return;
+    }
+
+    if (session.speakDraft.trim()) {
+      setPendingReuseText(text);
+      setReuseConfirmText("当前有尚未完成的内容，是否用历史话术替换？");
+      return;
+    }
+
+    loadTextIntoSpeakPanel(text);
   }
 
   function handleReuseHistoryMessage(message: ConversationMessage) {
@@ -359,6 +382,12 @@ function LoadedConversationClient({
     }
 
     loadHistoryTextForReuse(text);
+  }
+
+  function handleShowPreparedTalkText(text: string) {
+    if (!text.trim()) return;
+    tts.stop();
+    setShowToOther(createDisplayOverlayState(text, activeAction));
   }
 
   if (!loaded) {
@@ -435,6 +464,13 @@ function LoadedConversationClient({
                 我来说
               </button>
             </div>
+
+            <PreparedTalkPanel
+              scenario={scenario}
+              tts={tts}
+              onShowText={handleShowPreparedTalkText}
+              onReuseText={requestReuseText}
+            />
 
             {activeAction === "listen" ? (
               <ListenPanel

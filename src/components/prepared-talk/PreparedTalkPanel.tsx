@@ -36,6 +36,7 @@ function createEmptyPlan(scenarioId: string): PreparedTalkPlan {
     id: createId("prepared-plan"),
     scenarioId,
     title: "沟通清单",
+    displayLanguageOrder: "chinese-first",
     categories: [],
     createdAt: now,
     updatedAt: now,
@@ -73,6 +74,10 @@ function createItem(title: string, sourceText: string, sortOrder: number): Prepa
 
 function countErrors(plan: PreparedTalkPlan | null) {
   return plan?.categories.flatMap((category) => category.items).filter((item) => item.generationStatus === "error").length || 0;
+}
+
+function isPreparedTalkItemReady(item: PreparedTalkItem) {
+  return Boolean(item.englishText?.trim() && item.spanishText.trim());
 }
 
 function mergePlan(current: PreparedTalkPlan | null, imported: PreparedTalkPlan) {
@@ -119,6 +124,7 @@ export function PreparedTalkPanel(props: {
   const [editing, setEditing] = useState<{ categoryId: string; itemId: string } | null>(null);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftSource, setDraftSource] = useState("");
+  const [draftEnglish, setDraftEnglish] = useState("");
   const [draftSpanish, setDraftSpanish] = useState("");
   const [draftImportant, setDraftImportant] = useState(false);
   const [newCategoryTitle, setNewCategoryTitle] = useState("");
@@ -140,12 +146,13 @@ export function PreparedTalkPanel(props: {
   const progress = useMemo(() => getPreparedTalkProgress(plan?.categories || []), [plan]);
   const statsText = `${plan?.categories.length || 0} 类 · ${progress.total} 项 · 已完成 ${progress.done}`;
   const previewStats = useMemo(() => previewPlan ? getPreparedTalkImportStats(previewPlan.categories) : null, [previewPlan]);
+  const displayLanguageOrder = plan?.displayLanguageOrder || "chinese-first";
   const orderedCategories = useMemo(
     () => [...(plan?.categories || [])].sort((a, b) => a.sortOrder - b.sortOrder),
     [plan]
   );
   const pendingGenerationCount = useMemo(
-    () => plan?.categories.flatMap((category) => category.items).filter((item) => !item.spanishText.trim()).length || 0,
+    () => plan?.categories.flatMap((category) => category.items).filter((item) => !isPreparedTalkItemReady(item)).length || 0,
     [plan]
   );
 
@@ -236,6 +243,7 @@ export function PreparedTalkPanel(props: {
     setEditing({ categoryId, itemId: item.id });
     setDraftTitle(item.title);
     setDraftSource(item.sourceText);
+    setDraftEnglish(item.englishText || "");
     setDraftSpanish(item.spanishText);
     setDraftImportant(Boolean(item.important));
   }
@@ -246,10 +254,11 @@ export function PreparedTalkPanel(props: {
       ...item,
       title: draftTitle.trim() || item.title,
       sourceText: draftSource.trim(),
+      englishText: draftEnglish.trim() || undefined,
       spanishText: draftSpanish.trim(),
       chineseText: draftSource.trim(),
       important: draftImportant,
-      generationStatus: draftSpanish.trim() ? "ready" : "idle",
+      generationStatus: draftEnglish.trim() && draftSpanish.trim() ? "ready" : "idle",
       generationError: undefined,
       updatedAt: Date.now(),
     }));
@@ -438,6 +447,31 @@ export function PreparedTalkPanel(props: {
 
             {isTalksOpen ? (
               <div className="mt-2 space-y-2">
+                <div className="flex flex-wrap items-center gap-2 rounded-[12px] bg-white px-3 py-2">
+                  <span className="text-[13px] font-semibold text-stone-700">显示顺序：</span>
+                  <div className="flex rounded-full bg-stone-100 p-1">
+                    <button
+                      type="button"
+                      onClick={() => updatePlan((current) => ({ ...current, displayLanguageOrder: "chinese-first", updatedAt: Date.now() }))}
+                      className={cn(
+                        "min-h-9 rounded-full px-3 text-[13px] font-semibold",
+                        displayLanguageOrder === "chinese-first" ? "bg-stone-950 text-white" : "text-stone-700"
+                      )}
+                    >
+                      中文优先
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => updatePlan((current) => ({ ...current, displayLanguageOrder: "english-first", updatedAt: Date.now() }))}
+                      className={cn(
+                        "min-h-9 rounded-full px-3 text-[13px] font-semibold",
+                        displayLanguageOrder === "english-first" ? "bg-stone-950 text-white" : "text-stone-700"
+                      )}
+                    >
+                      英文优先
+                    </button>
+                  </div>
+                </div>
                 {orderedCategories.map((category, categoryIndex) => {
               const categoryProgress = getPreparedTalkProgress([category]);
               return (
@@ -464,18 +498,40 @@ export function PreparedTalkPanel(props: {
                     </div>
                   </div>
 
-                  {!category.isCollapsed ? (
-                    <div className="mt-2 space-y-2">
-                      {category.items.map((item) => (
-                        <details key={item.id} open={item.isExpanded} className={cn("rounded-[12px] bg-stone-50 px-3 py-2", item.status === "done" && "opacity-60")}>
-                          <summary className="cursor-pointer text-[14px] font-semibold text-stone-800">
-                            {item.status === "done" ? "☑" : "☐"} {item.sortOrder + 1}. {item.title}
-                          </summary>
-                          <div className="mt-2 space-y-2">
-                            <p className="whitespace-pre-wrap text-[14px] leading-6 text-stone-700">中文：{item.sourceText}</p>
-                            {item.spanishText ? <p className="whitespace-pre-wrap text-[15px] font-medium leading-6 text-stone-950">西班牙语：{item.spanishText}</p> : null}
-                            {item.generationStatus === "error" ? <p className="text-[13px] text-red-700">{item.generationError}</p> : null}
-                            {item.generationStatus === "generating" ? <p className="text-[13px] text-emerald-700">正在生成这一条...</p> : null}
+                      {!category.isCollapsed ? (
+                        <div className="mt-2 space-y-2">
+                          {category.items.map((item) => {
+                            const englishDisplay = item.englishText?.trim() || "尚未生成";
+                            const chineseDisplay = item.sourceText?.trim() || item.chineseText?.trim() || "";
+                            const spanishDisplay = item.spanishText.trim();
+                            const languageBlocks =
+                              displayLanguageOrder === "english-first"
+                                ? [
+                                    { label: "English", text: englishDisplay, tone: "text-stone-800" },
+                                    { label: "中文", text: chineseDisplay, tone: "text-stone-700" },
+                                  ]
+                                : [
+                                    { label: "中文", text: chineseDisplay, tone: "text-stone-700" },
+                                    { label: "English", text: englishDisplay, tone: "text-stone-800" },
+                                  ];
+                            return (
+                            <details key={item.id} open={item.isExpanded} className={cn("rounded-[12px] bg-stone-50 px-3 py-2", item.status === "done" && "opacity-60")}>
+                              <summary className="cursor-pointer text-[14px] font-semibold text-stone-800">
+                                {item.status === "done" ? "☑" : "☐"} {item.sortOrder + 1}. {item.title}
+                              </summary>
+                              <div className="mt-2 space-y-3">
+                                {languageBlocks.map((block) => (
+                                  <div key={block.label}>
+                                    <p className="text-[13px] font-semibold text-stone-900">{block.label}：</p>
+                                    <p className={cn("mt-1 whitespace-pre-wrap break-words text-[15px] leading-6", block.tone)}>{block.text || "尚未生成"}</p>
+                                  </div>
+                                ))}
+                                <div>
+                                  <p className="text-[13px] font-semibold text-stone-900">西班牙语：</p>
+                                  <p className="mt-1 whitespace-pre-wrap break-words text-[15px] font-medium leading-6 text-stone-950">{spanishDisplay || "尚未生成"}</p>
+                                </div>
+                                {item.generationStatus === "error" ? <p className="text-[13px] text-red-700">{item.generationError}</p> : null}
+                                {item.generationStatus === "generating" ? <p className="text-[13px] text-emerald-700">正在生成这一条...</p> : null}
                             <div className="flex flex-wrap gap-2">
                               {!category.isLocked ? (
                                 <button type="button" onClick={() => startEdit(category.id, item)} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-white px-3 text-[13px] font-semibold text-stone-700">
@@ -509,11 +565,12 @@ export function PreparedTalkPanel(props: {
                                 </button>
                               ) : null}
                             </div>
-                          </div>
-                        </details>
-                      ))}
-                    </div>
-                  ) : null}
+                              </div>
+                            </details>
+                            );
+                          })}
+                        </div>
+                      ) : null}
                 </section>
               );
               })}
@@ -527,9 +584,22 @@ export function PreparedTalkPanel(props: {
         <div className="fixed inset-0 z-50 flex items-end bg-stone-950/30 p-3 sm:items-center sm:justify-center">
           <section className="max-h-[88dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-[20px] bg-white p-4 shadow-2xl">
             <h3 className="text-[16px] font-semibold text-stone-950">编辑话术</h3>
-            <input value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} className="min-h-11 w-full rounded-[14px] border border-stone-200 px-3 text-[15px] outline-none" />
-            <textarea value={draftSource} onChange={(event) => setDraftSource(event.target.value)} rows={4} className="w-full rounded-[14px] border border-stone-200 px-3 py-2 text-[15px] leading-6 outline-none" />
-            <textarea value={draftSpanish} onChange={(event) => setDraftSpanish(event.target.value)} rows={4} className="w-full rounded-[14px] border border-stone-200 px-3 py-2 text-[15px] leading-6 outline-none" />
+            <label className="block space-y-1">
+              <span className="text-[13px] font-semibold text-stone-700">话术标题</span>
+              <input value={draftTitle} onChange={(event) => setDraftTitle(event.target.value)} className="min-h-11 w-full rounded-[14px] border border-stone-200 px-3 text-[15px] outline-none" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[13px] font-semibold text-stone-700">中文</span>
+              <textarea value={draftSource} onChange={(event) => setDraftSource(event.target.value)} rows={4} className="w-full rounded-[14px] border border-stone-200 px-3 py-2 text-[15px] leading-6 outline-none" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[13px] font-semibold text-stone-700">English</span>
+              <textarea value={draftEnglish} onChange={(event) => setDraftEnglish(event.target.value)} rows={4} className="w-full rounded-[14px] border border-stone-200 px-3 py-2 text-[15px] leading-6 outline-none" />
+            </label>
+            <label className="block space-y-1">
+              <span className="text-[13px] font-semibold text-stone-700">Spanish</span>
+              <textarea value={draftSpanish} onChange={(event) => setDraftSpanish(event.target.value)} rows={4} className="w-full rounded-[14px] border border-stone-200 px-3 py-2 text-[15px] leading-6 outline-none" />
+            </label>
             <label className="flex min-h-10 items-center gap-2 text-[14px] font-medium text-stone-700">
               <input type="checkbox" checked={draftImportant} onChange={(event) => setDraftImportant(event.target.checked)} className="size-5 accent-stone-900" />
               重要

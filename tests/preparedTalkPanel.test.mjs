@@ -31,6 +31,8 @@ test("prepared talk edit updates only the selected item", () => {
   const saveEditBody = getFunctionBody(panelSource, "saveEdit");
 
   assert.match(saveEditBody, /updateItem\(editing\.categoryId, editing\.itemId/);
+  assert.match(saveEditBody, /englishText: draftEnglish\.trim\(\) \|\| undefined/);
+  assert.match(saveEditBody, /generationStatus: draftEnglish\.trim\(\) && draftSpanish\.trim\(\) \? "ready" : "idle"/);
   assert.doesNotMatch(saveEditBody, /categories:\s*\[/);
   assert.doesNotMatch(saveEditBody, /messages:/);
 });
@@ -40,6 +42,7 @@ test("prepared talk single regeneration only updates the current item", () => {
 
   assert.match(regenerateBody, /generateSpanish\(\{ sourceText: item\.sourceText/);
   assert.match(regenerateBody, /updateItem\(categoryId, item\.id/);
+  assert.match(regenerateBody, /englishText: next\.englishTranslation/);
   assert.doesNotMatch(regenerateBody, /generatePreparedTalkItems/);
 });
 
@@ -144,6 +147,64 @@ test("prepared talk category titles use rendered Chinese ordinals", () => {
   assert.match(panelSource, /function toChineseOrdinal\(value: number\)/);
   assert.match(panelSource, /\{toChineseOrdinal\(categoryIndex \+ 1\)\}、\{category\.title\}/);
   assert.match(panelSource, /if \(value < 20\) return `十\$\{digits\[value - 10\]\}`/);
+});
+
+test("prepared talk display order is a per-plan segmented control", () => {
+  const orderStart = panelSource.indexOf("显示顺序：");
+  const orderSnippet = panelSource.slice(orderStart, orderStart + 1400);
+
+  assert.match(panelSource, /const displayLanguageOrder = plan\?\.displayLanguageOrder \|\| "chinese-first"/);
+  assert.match(orderSnippet, /中文优先/);
+  assert.match(orderSnippet, /英文优先/);
+  assert.match(orderSnippet, /updatePlan\(\(current\) => \(\{ \.\.\.current, displayLanguageOrder: "chinese-first", updatedAt: Date\.now\(\) \}\)\)/);
+  assert.match(orderSnippet, /updatePlan\(\(current\) => \(\{ \.\.\.current, displayLanguageOrder: "english-first", updatedAt: Date\.now\(\) \}\)\)/);
+  assert.match(orderSnippet, /displayLanguageOrder === "chinese-first" \? "bg-stone-950 text-white"/);
+  assert.match(orderSnippet, /displayLanguageOrder === "english-first" \? "bg-stone-950 text-white"/);
+});
+
+test("prepared talk display order switch is read-only for generation and history", () => {
+  const orderStart = panelSource.indexOf("显示顺序：");
+  const orderSnippet = panelSource.slice(orderStart, orderStart + 1400);
+
+  assert.doesNotMatch(orderSnippet, /generateSpanish|generatePreparedTalkItems|onShowText|AudioPlayerButton|onReuseText|messages:|addMessage|commitDraftReply/);
+});
+
+test("prepared talk Chinese-first cards render Chinese before English and Spanish last", () => {
+  const blocksStart = panelSource.indexOf("const languageBlocks =");
+  const blocksSnippet = panelSource.slice(blocksStart, blocksStart + 950);
+  const chineseFirstBranch = blocksSnippet.slice(blocksSnippet.indexOf(": ["));
+
+  assert.equal(chineseFirstBranch.indexOf('label: "中文"') < chineseFirstBranch.indexOf('label: "English"'), true);
+  assert.match(panelSource, /const chineseDisplay = item\.sourceText\?\.trim\(\) \|\| item\.chineseText\?\.trim\(\) \|\| ""/);
+  assert.match(panelSource, /const englishDisplay = item\.englishText\?\.trim\(\) \|\| "尚未生成"/);
+  assert.match(panelSource, /languageBlocks\.map[\s\S]+西班牙语：/);
+});
+
+test("prepared talk English-first cards render English before Chinese and Spanish last", () => {
+  const blocksStart = panelSource.indexOf("const languageBlocks =");
+  const blocksSnippet = panelSource.slice(blocksStart, blocksStart + 550);
+
+  assert.equal(blocksSnippet.indexOf('label: "English"') < blocksSnippet.indexOf('label: "中文"'), true);
+  assert.match(panelSource, /languageBlocks\.map[\s\S]+西班牙语：/);
+});
+
+test("prepared talk display order does not rewrite category or item titles", () => {
+  const orderStart = panelSource.indexOf("显示顺序：");
+  const orderSnippet = panelSource.slice(orderStart, orderStart + 1400);
+
+  assert.match(panelSource, /\{category\.title\}/);
+  assert.match(panelSource, /\{item\.sortOrder \+ 1\}\. \{item\.title\}/);
+  assert.doesNotMatch(orderSnippet, /title:|category\.title|item\.title|split\(|reverse\(/);
+});
+
+test("prepared talk edit modal includes manual English editing without auto-generation", () => {
+  const modalStart = panelSource.indexOf("编辑话术");
+  const modalSnippet = panelSource.slice(modalStart, modalStart + 1800);
+
+  assert.match(modalSnippet, /English/);
+  assert.match(modalSnippet, /value=\{draftEnglish\}/);
+  assert.match(modalSnippet, /setDraftEnglish\(event\.target\.value\)/);
+  assert.doesNotMatch(modalSnippet, /generateSpanish|generatePreparedTalkItems/);
 });
 
 test("prepared talk rendered ordinal does not mutate category title", () => {

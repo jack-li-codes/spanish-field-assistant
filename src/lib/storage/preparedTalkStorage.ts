@@ -13,6 +13,7 @@ function normalizeItem(raw: Partial<PreparedTalkItem>, index: number): PreparedT
   const now = Date.now();
   const sourceText = String(raw.sourceText || "").trim();
   const spanishText = String(raw.spanishText || "").trim();
+  const englishText = String(raw.englishText || "").trim();
   const title = String(raw.title || sourceText.split("\n")[0] || "未命名话术").trim();
   if (!sourceText && !spanishText) return null;
   return {
@@ -21,12 +22,12 @@ function normalizeItem(raw: Partial<PreparedTalkItem>, index: number): PreparedT
     sourceText,
     spanishText,
     chineseText: raw.chineseText,
-    englishText: raw.englishText,
+    englishText: englishText || undefined,
     status: raw.status === "done" || raw.status === "skipped" ? raw.status : "pending",
     generationStatus:
-      raw.generationStatus === "generating" || raw.generationStatus === "ready" || raw.generationStatus === "error"
+      raw.generationStatus === "generating" || raw.generationStatus === "error"
         ? raw.generationStatus
-        : spanishText ? "ready" : "idle",
+        : englishText && spanishText ? "ready" : "idle",
     generationError: raw.generationError,
     important: Boolean(raw.important),
     isExpanded: Boolean(raw.isExpanded),
@@ -60,6 +61,7 @@ function normalizePlan(raw: Partial<PreparedTalkPlan>, index: number): PreparedT
     id: raw.id || `prepared-plan-${now}-${index}`,
     scenarioId: raw.scenarioId,
     title: String(raw.title || "沟通清单").trim(),
+    displayLanguageOrder: raw.displayLanguageOrder === "english-first" ? "english-first" : "chinese-first",
     categories,
     createdAt: raw.createdAt || now,
     updatedAt: raw.updatedAt || now,

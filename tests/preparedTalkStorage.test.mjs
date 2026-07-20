@@ -127,6 +127,100 @@ test("prepared talk storage keeps checklist state after reload", () => {
   }
 });
 
+test("prepared talk storage defaults old plans to Chinese-first display order", () => {
+  global.window = { localStorage: createLocalStorage() };
+  const { storage } = loadModules();
+  try {
+    window.localStorage.setItem(storage.preparedTalkStorageKey, JSON.stringify([{
+      id: "old-plan",
+      scenarioId: "camp",
+      title: "沟通清单",
+      categories: [],
+      createdAt: 1,
+      updatedAt: 1,
+    }]));
+
+    assert.equal(storage.loadPreparedTalkPlans()[0].displayLanguageOrder, "chinese-first");
+  } finally {
+    restoreHook();
+    delete global.window;
+  }
+});
+
+test("prepared talk storage preserves display order through save and reload", () => {
+  global.window = { localStorage: createLocalStorage() };
+  const { storage, parser } = loadModules();
+  try {
+    const plan = {
+      ...parser.parsePreparedTalkText({ scenarioId: "class", now: 1, text: "1. Joining Other Children / 想和其他小朋友一起玩\n我可以一起玩吗？" }),
+      displayLanguageOrder: "english-first",
+    };
+    storage.upsertPreparedTalkPlan(plan);
+
+    assert.equal(storage.getPreparedTalkPlanByScenario("class").displayLanguageOrder, "english-first");
+  } finally {
+    restoreHook();
+    delete global.window;
+  }
+});
+
+test("prepared talk storage keeps each plan display order independent", () => {
+  global.window = { localStorage: createLocalStorage() };
+  const { storage, parser } = loadModules();
+  try {
+    const chineseFirst = parser.parsePreparedTalkText({ scenarioId: "bank", now: 1, text: "1. 办卡\n我要办卡。" });
+    const englishFirst = {
+      ...parser.parsePreparedTalkText({ scenarioId: "class", now: 2, text: "1. Play\nCan I play too?" }),
+      displayLanguageOrder: "english-first",
+    };
+    storage.upsertPreparedTalkPlan(chineseFirst);
+    storage.upsertPreparedTalkPlan(englishFirst);
+
+    assert.equal(storage.getPreparedTalkPlanByScenario("bank").displayLanguageOrder, "chinese-first");
+    assert.equal(storage.getPreparedTalkPlanByScenario("class").displayLanguageOrder, "english-first");
+  } finally {
+    restoreHook();
+    delete global.window;
+  }
+});
+
+test("prepared talk storage normalizes old ready items missing English back to idle", () => {
+  global.window = { localStorage: createLocalStorage() };
+  const { storage } = loadModules();
+  try {
+    window.localStorage.setItem(storage.preparedTalkStorageKey, JSON.stringify([{
+      id: "old-plan",
+      scenarioId: "camp",
+      title: "沟通清单",
+      categories: [{
+        id: "cat",
+        title: "报到",
+        isCollapsed: false,
+        isLocked: false,
+        sortOrder: 0,
+        items: [{
+          id: "item",
+          title: "地点",
+          sourceText: "在这里吗？",
+          spanishText: "¿Es aquí?",
+          status: "pending",
+          generationStatus: "ready",
+          sortOrder: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        }],
+      }],
+      createdAt: 1,
+      updatedAt: 1,
+    }]));
+
+    assert.equal(storage.loadPreparedTalkPlans()[0].categories[0].items[0].generationStatus, "idle");
+  } finally {
+    restoreHook();
+    delete global.window;
+  }
+});
+
 test("prepared talk storage preserves manually added empty categories", () => {
   global.window = { localStorage: createLocalStorage() };
   const { storage } = loadModules();

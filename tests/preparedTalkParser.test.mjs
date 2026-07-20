@@ -34,6 +34,7 @@ test("prepared talk parser recognizes Chinese category headings", () => {
 test("prepared talk parser creates imported categories collapsed by default", () => {
   const plan = parsePreparedTalkText({ scenarioId: "camp", now: 1, text: "一、报到\n1. 身份\n你好" });
 
+  assert.equal(plan.displayLanguageOrder, "chinese-first");
   assert.equal(plan.categories[0].isCollapsed, true);
   assert.equal(plan.categories[0].items[0].isExpanded, false);
 });
@@ -65,8 +66,15 @@ test("prepared talk parser treats unlabeled body as sourceText", () => {
   assert.equal(plan.categories[0].items[0].generationStatus, "idle");
 });
 
-test("prepared talk parser marks existing Spanish as ready without generation", () => {
+test("prepared talk parser requires existing English and Spanish before marking ready", () => {
   const plan = parsePreparedTalkText({ scenarioId: "camp", now: 1, text: "1. 地点\nSpanish:\n¿Es aquí?\n中文:\n是在这里吗？" });
+
+  assert.equal(plan.categories[0].items[0].generationStatus, "idle");
+  assert.equal(getPreparedTalkImportStats(plan.categories).readyCount, 0);
+});
+
+test("prepared talk parser marks existing English and Spanish as ready", () => {
+  const plan = parsePreparedTalkText({ scenarioId: "camp", now: 1, text: "1. 地点\nSpanish:\n¿Es aquí?\nEnglish:\nIs it here?\n中文:\n是在这里吗？" });
 
   assert.equal(plan.categories[0].items[0].generationStatus, "ready");
   assert.equal(getPreparedTalkImportStats(plan.categories).readyCount, 1);

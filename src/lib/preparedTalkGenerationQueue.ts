@@ -19,7 +19,7 @@ export type PreparedTalkGenerator = (params: {
 export function shouldGeneratePreparedTalkItem(item: PreparedTalkItem, target: PreparedTalkGenerationTarget) {
   if (!item.sourceText.trim()) return false;
   if (target === "failed") return item.generationStatus === "error";
-  return !item.spanishText.trim();
+  return !item.spanishText.trim() || !item.englishText?.trim();
 }
 
 function updateItem(plan: PreparedTalkPlan, itemId: string, updater: (item: PreparedTalkItem) => PreparedTalkItem, now = Date.now()) {
@@ -76,9 +76,9 @@ export async function generatePreparedTalkItems(params: {
         successCount += 1;
         publish(updateItem(nextPlan, item.id, (current) => ({
           ...current,
-          spanishText: generated.spanish,
+          spanishText: current.spanishText.trim() || generated.spanish,
           chineseText: generated.chineseBackTranslation,
-          englishText: generated.englishTranslation,
+          englishText: current.englishText?.trim() || generated.englishTranslation,
           generationStatus: "ready",
           generationError: undefined,
           updatedAt: Date.now(),

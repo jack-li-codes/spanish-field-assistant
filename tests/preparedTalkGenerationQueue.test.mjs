@@ -24,12 +24,13 @@ queueModule._compile(outputText, sourcePath);
 
 const { generatePreparedTalkItems, shouldGeneratePreparedTalkItem } = queueModule.exports;
 
-function item(id, sourceText, spanishText = "", status = spanishText ? "ready" : "idle") {
+function item(id, sourceText, spanishText = "", status = spanishText ? "ready" : "idle", englishText = "") {
   return {
     id,
     title: id,
     sourceText,
     spanishText,
+    englishText: englishText || undefined,
     status: "pending",
     generationStatus: status,
     sortOrder: 0,
@@ -49,12 +50,14 @@ function plan(items) {
   };
 }
 
-test("prepared talk generation only targets items missing Spanish", () => {
+test("prepared talk generation targets items missing Spanish or English", () => {
   assert.equal(shouldGeneratePreparedTalkItem(item("a", "中文"), "missing"), true);
-  assert.equal(shouldGeneratePreparedTalkItem(item("b", "中文", "Hola"), "missing"), false);
+  assert.equal(shouldGeneratePreparedTalkItem(item("b", "中文", "Hola"), "missing"), true);
+  assert.equal(shouldGeneratePreparedTalkItem(item("c", "中文", "", "idle", "Hello"), "missing"), true);
+  assert.equal(shouldGeneratePreparedTalkItem(item("d", "中文", "Hola", "ready", "Hello"), "missing"), false);
 });
 
-test("prepared talk generation skips existing Spanish during bulk generation", async () => {
+test("prepared talk generation fills missing English without replacing existing Spanish", async () => {
   const called = [];
   const result = await generatePreparedTalkItems({
     plan: plan([item("a", "甲"), item("b", "乙", "Ya existe")]),
@@ -64,8 +67,21 @@ test("prepared talk generation skips existing Spanish during bulk generation", a
     },
   });
 
-  assert.deepEqual(called, ["甲"]);
+  assert.deepEqual(called, ["甲", "乙"]);
   assert.equal(result.plan.categories[0].items[1].spanishText, "Ya existe");
+  assert.equal(result.plan.categories[0].items[1].englishText, "EN");
+});
+
+test("prepared talk generation fills missing Spanish without replacing existing English", async () => {
+  const result = await generatePreparedTalkItems({
+    plan: plan([item("a", "甲", "", "idle", "Existing English")]),
+    generator: async ({ sourceText }) => {
+      return { spanish: `ES ${sourceText}`, chineseBackTranslation: sourceText, englishTranslation: "Generated English", importantDetails: [] };
+    },
+  });
+
+  assert.equal(result.plan.categories[0].items[0].spanishText, "ES 甲");
+  assert.equal(result.plan.categories[0].items[0].englishText, "Existing English");
 });
 
 test("prepared talk generation failure does not stop other items", async () => {
@@ -98,7 +114,7 @@ test("prepared talk generation saves failure state and error message", async () 
 
 test("prepared talk retry failed items ignores ready items", async () => {
   const result = await generatePreparedTalkItems({
-    plan: plan([item("a", "甲", "", "error"), item("b", "乙", "Listo", "ready")]),
+    plan: plan([item("a", "甲", "", "error"), item("b", "乙", "Listo", "ready", "Ready")]),
     target: "failed",
     generator: async ({ sourceText }) => ({ spanish: `ES ${sourceText}`, chineseBackTranslation: sourceText, englishTranslation: "EN", importantDetails: [] }),
   });

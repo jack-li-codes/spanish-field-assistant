@@ -32,6 +32,7 @@ export type PreparedTalkPlan = {
   id: string;
   scenarioId: string;
   title: string;
+  displayLanguageOrder?: "chinese-first" | "english-first";
   categories: PreparedTalkCategory[];
   createdAt: number;
   updatedAt: number;

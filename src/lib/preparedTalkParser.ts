@@ -78,7 +78,7 @@ function createItem(params: {
     chineseText: sourceText,
     englishText: englishText || undefined,
     status: "pending",
-    generationStatus: spanishText ? "ready" : "idle",
+    generationStatus: englishText && spanishText ? "ready" : "idle",
     important: false,
     isExpanded: false,
     sortOrder: params.sortOrder,
@@ -89,7 +89,7 @@ function createItem(params: {
 
 export function getPreparedTalkImportStats(categories: PreparedTalkCategory[]): PreparedTalkImportStats {
   const items = categories.flatMap((category) => category.items);
-  const readyCount = items.filter((item) => item.spanishText.trim()).length;
+  const readyCount = items.filter((item) => item.englishText?.trim() && item.spanishText.trim()).length;
   return {
     categoryCount: categories.length,
     itemCount: items.length,
@@ -190,6 +190,7 @@ export function parsePreparedTalkText(params: {
     id: createId("prepared-plan", now),
     scenarioId: params.scenarioId,
     title: params.title?.trim() || "沟通清单",
+    displayLanguageOrder: "chinese-first",
     categories: categories.filter((category) => category.items.length),
     createdAt: now,
     updatedAt: now,

@@ -11,6 +11,7 @@ const require = createRequire(import.meta.url);
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const storagePath = path.join(rootDir, "src/lib/storage/preparedTalkStorage.ts");
 const parserPath = path.join(rootDir, "src/lib/preparedTalkParser.ts");
+const defaultPlansPath = path.join(rootDir, "src/lib/defaultPreparedTalkPlans.ts");
 const originalLoad = Module._load;
 const originalTs = Module._extensions[".ts"];
 
@@ -63,6 +64,7 @@ function loadModules() {
   installHook();
   delete require.cache[storagePath];
   delete require.cache[parserPath];
+  delete require.cache[defaultPlansPath];
   return {
     storage: require(storagePath),
     parser: require(parserPath),
@@ -235,6 +237,68 @@ test("prepared talk storage preserves manually added empty categories", () => {
     });
 
     assert.equal(storage.getPreparedTalkPlanByScenario("camp").categories[0].title, "新增类别");
+  } finally {
+    restoreHook();
+    delete global.window;
+  }
+});
+
+test("prepared talk storage includes PILARES default plan when localStorage is empty", () => {
+  global.window = { localStorage: createLocalStorage() };
+  const { storage } = loadModules();
+  try {
+    const plan = storage.getPreparedTalkPlanByScenario("pilares-james-materials");
+
+    assert.equal(plan.title, "PILARES 补交 James 材料");
+    assert.equal(plan.displayLanguageOrder, "chinese-first");
+    assert.equal(plan.categories.length, 7);
+    assert.equal(plan.categories.every((category) => category.isCollapsed), true);
+    assert.equal(plan.categories.flatMap((category) => category.items).length, 20);
+    assert.equal(plan.categories[0].items[0].sourceText, "你好，下午好。我来补交 James Li 缺少的材料。");
+    assert.equal(plan.categories[0].items[0].spanishText, "Hola, buenas tardes. Vengo a entregar los documentos faltantes de James Li.");
+    assert.equal(plan.categories[0].items[0].englishText, undefined);
+    assert.equal(plan.categories[0].items[0].generationStatus, "idle");
+  } finally {
+    restoreHook();
+    delete global.window;
+  }
+});
+
+test("prepared talk storage does not duplicate or replace saved PILARES plans", () => {
+  global.window = { localStorage: createLocalStorage() };
+  const { storage } = loadModules();
+  try {
+    window.localStorage.setItem(storage.preparedTalkStorageKey, JSON.stringify([{
+      id: "user-pilares-plan",
+      scenarioId: "pilares-james-materials",
+      title: "我的 PILARES 清单",
+      categories: [{
+        id: "user-cat",
+        title: "用户保存的分类",
+        isCollapsed: false,
+        isLocked: false,
+        sortOrder: 0,
+        items: [{
+          id: "user-item",
+          title: "用户保存的话术",
+          sourceText: "用户自己的话术",
+          spanishText: "Texto guardado por el usuario.",
+          status: "done",
+          generationStatus: "idle",
+          sortOrder: 0,
+          createdAt: 1,
+          updatedAt: 1,
+        }],
+      }],
+      createdAt: 1,
+      updatedAt: 2,
+    }]));
+
+    const plans = storage.loadPreparedTalkPlans().filter((plan) => plan.scenarioId === "pilares-james-materials");
+
+    assert.equal(plans.length, 1);
+    assert.equal(plans[0].id, "user-pilares-plan");
+    assert.equal(plans[0].categories[0].items[0].status, "done");
   } finally {
     restoreHook();
     delete global.window;

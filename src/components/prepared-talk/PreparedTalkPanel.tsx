@@ -117,6 +117,7 @@ export function PreparedTalkPanel(props: {
   const [isOpen, setIsOpen] = useState(false);
   const [isManagementOpen, setIsManagementOpen] = useState(false);
   const [isTalksOpen, setIsTalksOpen] = useState(false);
+  const [isManualAddOpen, setIsManualAddOpen] = useState(false);
   const [importText, setImportText] = useState("");
   const [previewPlan, setPreviewPlan] = useState<PreparedTalkPlan | null>(null);
   const [batchProgress, setBatchProgress] = useState<{ completed: number; total: number } | null>(null);
@@ -403,31 +404,45 @@ export function PreparedTalkPanel(props: {
                   </div>
                 </details>
 
-                <div className="space-y-2 rounded-[14px] bg-white p-3">
-                  <p className="text-[13px] font-semibold text-stone-700">手工新增</p>
-                  <div className="flex flex-wrap gap-2">
-                    <input value={newCategoryTitle} onChange={(event) => setNewCategoryTitle(event.target.value)} placeholder="新类别名称" className="min-h-10 min-w-0 flex-1 rounded-full border border-stone-200 px-3 text-[14px] outline-none" />
-                    <button type="button" onClick={addCategory} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-stone-100 px-3 text-[13px] font-semibold text-stone-700">
-                      <Plus size={15} />
-                      新增类别
-                    </button>
-                  </div>
-                  {plan?.categories.length ? (
-                    <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
-                      <select value={newItemCategoryId} onChange={(event) => setNewItemCategoryId(event.target.value)} className="min-h-10 rounded-full border border-stone-200 bg-white px-3 text-[14px]">
-                        <option value="">选择类别</option>
-                        {orderedCategories.map((category) => (
-                          <option key={category.id} value={category.id} disabled={category.isLocked}>{category.title}{category.isLocked ? "（已锁定）" : ""}</option>
-                        ))}
-                      </select>
-                      <input value={newItemTitle} onChange={(event) => setNewItemTitle(event.target.value)} placeholder="话术标题" className="min-h-10 rounded-full border border-stone-200 px-3 text-[14px] outline-none" />
-                      <textarea value={newItemSource} onChange={(event) => setNewItemSource(event.target.value)} placeholder="中文内容" rows={2} className="min-h-14 rounded-[14px] border border-stone-200 px-3 py-2 text-[14px] outline-none sm:col-span-2" />
-                      <button type="button" onClick={addItem} disabled={!newItemCategoryId || !newItemSource.trim()} className="min-h-10 rounded-full bg-stone-100 px-3 text-[13px] font-semibold text-stone-700 disabled:opacity-40 sm:col-span-2">
-                        新增话术
-                      </button>
+                <section className="rounded-[14px] bg-white p-3">
+                  <button
+                    type="button"
+                    onClick={() => setIsManualAddOpen((value) => !value)}
+                    className="flex min-h-10 w-full items-center justify-between gap-3 text-left"
+                  >
+                    <span className="inline-flex min-w-0 items-center gap-2">
+                      {isManualAddOpen ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
+                      <span className="text-[13px] font-semibold text-stone-700">手工新增</span>
+                    </span>
+                    <span className="shrink-0 text-[12px] font-medium text-stone-500">新增分类或话术</span>
+                  </button>
+                  {isManualAddOpen ? (
+                    <div className="mt-3 space-y-2">
+                      <div className="flex flex-wrap gap-2">
+                        <input value={newCategoryTitle} onChange={(event) => setNewCategoryTitle(event.target.value)} placeholder="新类别名称" className="min-h-10 min-w-0 flex-1 rounded-full border border-stone-200 px-3 text-[14px] outline-none" />
+                        <button type="button" onClick={addCategory} className="inline-flex min-h-10 items-center gap-1.5 rounded-full bg-stone-100 px-3 text-[13px] font-semibold text-stone-700">
+                          <Plus size={15} />
+                          新增类别
+                        </button>
+                      </div>
+                      {plan?.categories.length ? (
+                        <div className="grid gap-2 sm:grid-cols-[160px_1fr]">
+                          <select value={newItemCategoryId} onChange={(event) => setNewItemCategoryId(event.target.value)} className="min-h-10 rounded-full border border-stone-200 bg-white px-3 text-[14px]">
+                            <option value="">选择类别</option>
+                            {orderedCategories.map((category) => (
+                              <option key={category.id} value={category.id} disabled={category.isLocked}>{category.title}{category.isLocked ? "（已锁定）" : ""}</option>
+                            ))}
+                          </select>
+                          <input value={newItemTitle} onChange={(event) => setNewItemTitle(event.target.value)} placeholder="话术标题" className="min-h-10 rounded-full border border-stone-200 px-3 text-[14px] outline-none" />
+                          <textarea value={newItemSource} onChange={(event) => setNewItemSource(event.target.value)} placeholder="中文内容" rows={2} className="min-h-14 rounded-[14px] border border-stone-200 px-3 py-2 text-[14px] outline-none sm:col-span-2" />
+                          <button type="button" onClick={addItem} disabled={!newItemCategoryId || !newItemSource.trim()} className="min-h-10 rounded-full bg-stone-100 px-3 text-[13px] font-semibold text-stone-700 disabled:opacity-40 sm:col-span-2">
+                            新增话术
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
-                </div>
+                </section>
               </div>
             ) : null}
           </section>
@@ -475,13 +490,15 @@ export function PreparedTalkPanel(props: {
                 {orderedCategories.map((category, categoryIndex) => {
               const categoryProgress = getPreparedTalkProgress([category]);
               return (
-                <section key={category.id} className="rounded-[14px] border border-stone-100 bg-white p-3">
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <button type="button" onClick={() => updateCategory(category.id, (current) => ({ ...current, isCollapsed: !current.isCollapsed }))} className="inline-flex min-h-10 min-w-0 flex-1 items-start gap-2 text-left">
-                      {category.isCollapsed ? <ChevronRight size={17} /> : <ChevronDown size={17} />}
+                <section key={category.id} className="rounded-[14px] border border-stone-100 bg-white p-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2 rounded-[13px] border border-stone-200 bg-stone-100 px-3 py-3 shadow-[0_1px_0_rgba(28,25,23,0.06)]">
+                    <button type="button" onClick={() => updateCategory(category.id, (current) => ({ ...current, isCollapsed: !current.isCollapsed }))} className="inline-flex min-h-11 min-w-0 flex-1 items-start gap-2 text-left">
+                      <span className="mt-0.5 shrink-0 text-stone-700">
+                        {category.isCollapsed ? <ChevronRight size={19} /> : <ChevronDown size={19} />}
+                      </span>
                       <span className="min-w-0">
-                        <span className="block whitespace-normal break-words text-[14px] font-semibold text-stone-800">{toChineseOrdinal(categoryIndex + 1)}、{category.title}</span>
-                        <span className="block text-[12px] text-stone-500">已完成 {categoryProgress.done} / {categoryProgress.total}</span>
+                        <span className="block whitespace-normal break-words text-[16px] font-bold leading-5 text-stone-950">{toChineseOrdinal(categoryIndex + 1)}、{category.title}</span>
+                        <span className="mt-1 block text-[12px] font-medium text-stone-500">已完成 {categoryProgress.done} / {categoryProgress.total}</span>
                       </span>
                     </button>
                     <div className="flex flex-wrap gap-2">
@@ -499,7 +516,7 @@ export function PreparedTalkPanel(props: {
                   </div>
 
                       {!category.isCollapsed ? (
-                        <div className="mt-2 space-y-2">
+                        <div className="ml-2 mt-3 space-y-2 border-l border-stone-200 pl-3">
                           {category.items.map((item) => {
                             const englishDisplay = item.englishText?.trim() || "尚未生成";
                             const chineseDisplay = item.sourceText?.trim() || item.chineseText?.trim() || "";
@@ -515,7 +532,7 @@ export function PreparedTalkPanel(props: {
                                     { label: "English", text: englishDisplay, tone: "text-stone-800" },
                                   ];
                             return (
-                            <details key={item.id} open={item.isExpanded} className={cn("rounded-[12px] bg-stone-50 px-3 py-2", item.status === "done" && "opacity-60")}>
+                            <details key={item.id} open={item.isExpanded} className={cn("rounded-[12px] border border-stone-100 bg-stone-50 px-3 py-2", item.status === "done" && "opacity-60")}>
                               <summary className="cursor-pointer text-[14px] font-semibold text-stone-800">
                                 {item.status === "done" ? "☑" : "☐"} {item.sortOrder + 1}. {item.title}
                               </summary>

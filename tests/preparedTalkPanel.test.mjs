@@ -138,6 +138,18 @@ test("prepared talk secondary sections toggle independently", () => {
   assert.notEqual(managementStart, talksStart);
 });
 
+test("prepared talk manual add starts collapsed", () => {
+  assert.match(panelSource, /const \[isManualAddOpen, setIsManualAddOpen\] = useState\(false\)/);
+  assert.match(panelSource, /setIsManualAddOpen\(\(value\) => !value\)/);
+  assert.match(panelSource, /新增分类或话术/);
+  const manualAddStart = panelSource.indexOf("手工新增");
+  const manualAddSnippet = panelSource.slice(manualAddStart, manualAddStart + 2400);
+
+  assert.match(manualAddSnippet, /\{isManualAddOpen \? \(/);
+  assert.match(manualAddSnippet, /新类别名称/);
+  assert.match(manualAddSnippet, /新增话术/);
+});
+
 test("prepared talk new categories and items are collapsed by default", () => {
   assert.match(panelSource, /isCollapsed: true/);
   assert.match(panelSource, /isExpanded: false/);
@@ -147,6 +159,17 @@ test("prepared talk category titles use rendered Chinese ordinals", () => {
   assert.match(panelSource, /function toChineseOrdinal\(value: number\)/);
   assert.match(panelSource, /\{toChineseOrdinal\(categoryIndex \+ 1\)\}、\{category\.title\}/);
   assert.match(panelSource, /if \(value < 20\) return `十\$\{digits\[value - 10\]\}`/);
+});
+
+test("prepared talk category headers have stronger visual hierarchy than items", () => {
+  const categoryStart = panelSource.indexOf("{orderedCategories.map((category, categoryIndex)");
+  const categorySnippet = panelSource.slice(categoryStart, categoryStart + 3600);
+
+  assert.match(categorySnippet, /rounded-\[13px\] border border-stone-200 bg-stone-100/);
+  assert.match(categorySnippet, /text-\[16px\] font-bold leading-5 text-stone-950/);
+  assert.match(categorySnippet, /text-\[12px\] font-medium text-stone-500/);
+  assert.match(categorySnippet, /ml-2 mt-3 space-y-2 border-l border-stone-200 pl-3/);
+  assert.match(panelSource, /rounded-\[12px\] border border-stone-100 bg-stone-50/);
 });
 
 test("prepared talk display order is a per-plan segmented control", () => {

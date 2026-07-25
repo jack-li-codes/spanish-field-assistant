@@ -77,6 +77,52 @@ export const SCENARIOS: Scenario[] = [
     updatedAt: 1764987600000,
   },
   {
+    id: "pilares-james-materials",
+    name: "PILARES 补交 James 材料",
+    summary: "补交 James Li 的责任书和监护人身份证明复印件，并确认夏令营报名材料完整。",
+    background: [
+      "要去 PILARES 补交 James Li 缺少的报名材料。",
+      "收到通知：责任书里有信息没有填写完整。",
+      "还需要提交监护人的身份证件或居留卡复印件。",
+      "已经补充完整责任书。",
+      "带了墨西哥永久居民卡正反面的复印件。",
+      "需要请工作人员检查材料是否完整。",
+      "需要确认是否要用蓝色笔签字、是否两页都签。",
+      "需要确认永久居民卡可以作为监护人的身份证明。",
+      "需要确认 James 可以正常参加夏令营。",
+      "需要确认 James 7月27日开始，时间是上午10点到下午2点。",
+      "需要请工作人员确认已经收到材料并在名单上标记完整。",
+    ],
+    people: [
+      "James Li",
+      "James 的监护人",
+      "PILARES 工作人员",
+    ],
+    goals: [
+      "补交完整责任书。",
+      "提交墨西哥永久居民卡复印件。",
+      "确认材料完整，不再缺其他文件。",
+      "确认 James 可以正常参加夏令营。",
+      "拿到或听到材料已收到的确认。",
+    ],
+    questions: [
+      "材料现在是否已经完整？",
+      "责任书还缺什么信息吗？",
+      "还需要其他材料吗？",
+      "需要现在用蓝色笔签字吗？",
+      "两页都需要签字吗？",
+      "永久居民卡可以作为监护人的身份证明吗？",
+      "复印件够清楚吗？",
+      "James 是否可以正常参加夏令营？",
+      "James 是否 7月27日开始？",
+      "时间是否上午10点到下午2点？",
+      "可以确认已经收到材料吗？",
+      "可以在名单上标记 James 的材料已经完整吗？",
+    ],
+    createdAt: 1784947200000,
+    updatedAt: 1784947200000,
+  },
+  {
     id: "free-talk",
     name: "自由对话",
     summary: "不预设事实，只根据当前对话回答。",
@@ -90,5 +136,5 @@ export const SCENARIOS: Scenario[] = [
 ];
 
 export function getScenarioById(id: string | null | undefined): Scenario {
-  return SCENARIOS.find((scenario) => scenario.id === id) ?? SCENARIOS[3];
+  return SCENARIOS.find((scenario) => scenario.id === id) ?? SCENARIOS.find((scenario) => scenario.id === "free-talk") ?? SCENARIOS[0];
 }

@@ -5,6 +5,7 @@ import type {
   PreparedTalkItem,
   PreparedTalkPlan,
 } from "@/lib/types/preparedTalk";
+import { DEFAULT_PREPARED_TALK_PLANS } from "@/lib/defaultPreparedTalkPlans";
 import { resetPreparedTalkPlanProgress } from "@/lib/preparedTalkParser";
 
 const STORAGE_KEY = "spanish-field-assistant.prepared-talks.v1";
@@ -73,12 +74,19 @@ export function loadPreparedTalkPlans(): PreparedTalkPlan[] {
   if (typeof window === "undefined") return [];
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
+    if (!raw) return DEFAULT_PREPARED_TALK_PLANS.map((plan, index) => normalizePlan(plan, index)).filter((plan): plan is PreparedTalkPlan => Boolean(plan));
     const parsed = JSON.parse(raw) as Partial<PreparedTalkPlan>[];
     if (!Array.isArray(parsed)) return [];
-    return parsed
+    const storedPlans = parsed
       .map((plan, index) => normalizePlan(plan, index))
       .filter((plan): plan is PreparedTalkPlan => Boolean(plan));
+    const storedIds = new Set(storedPlans.map((plan) => plan.id));
+    const storedScenarioIds = new Set(storedPlans.map((plan) => plan.scenarioId));
+    const missingDefaults = DEFAULT_PREPARED_TALK_PLANS
+      .filter((plan) => !storedIds.has(plan.id) && !storedScenarioIds.has(plan.scenarioId))
+      .map((plan, index) => normalizePlan(plan, storedPlans.length + index))
+      .filter((plan): plan is PreparedTalkPlan => Boolean(plan));
+    return [...storedPlans, ...missingDefaults];
   } catch {
     return [];
   }
